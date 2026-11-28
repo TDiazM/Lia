@@ -1,0 +1,126 @@
+"""Pruebas del chatbot: catálogo/stock del ERP, derivación a una persona y aislamiento entre empresas."""
+import unittest
+
+from helpers import BaseTest
+
+import derivaciones
+import empresas
+import erp
+
+
+class TestChatbot(BaseTest):
+    def setUp(self):
+        super().setUp()
+        import app
+        self.app = app
+        app.sesiones.clear()
+        app._catalogo_erp.clear()
+        self.u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        erp.crear_producto(1, self.u, {"codigo": "C1", "nombre": "Cera Premium", "precio": 12000, "stock": 10, "categoria": "Ceras"})
+        erp.crear_producto(1, self.u, {"codigo": "C2", "nombre": "Cera Agotada", "precio": 8000, "stock": 0})
+        erp.crear_producto(1, self.u, {"codigo": "C3", "nombre": "Cera Sin Inventario", "precio": 5000})
+
+    def chat(self, texto, sesion="s1", emp=1):
+        return self.app.procesar_mensaje(sesion, texto, emp)[0]
+
+    def test_usa_catalogo_del_erp_con_precio_y_stock_actual(self):
+        r = self.chat("cera")
+        self.assertIn("Cera Premium", r)
+        self.assertIn("$12.000", r)
+        self.assertIn("disponible", r)
+        self.assertIn("sin stock", r)
+
+    def test_no_inventa_stock_si_no_esta_inicializado(self):
+        r = self.chat("cera sin inventario")
+        self.assertIn("Cera Sin Inventario", r)
+        linea = [l for l in r.splitlines() if "Sin Inventario" in l][0]
+        self.assertNotIn("disponible", linea)
+        self.assertNotIn("sin stock", linea)
+
+    def test_cambio_de_precio_se_refleja_de_inmediato(self):
+        self.chat("cera")
+        pid = erp.listar_productos(1, {"q": "Premium"})["items"][0]["id"]
+        erp.editar_producto(1, self.u, pid, {"precio": 15000})
+        self.assertIn("$15.000", self.chat("cera premium", sesion="s2"))
+
+    def test_venta_actualiza_disponibilidad_en_el_chat(self):
+        pid = erp.listar_productos(1, {"q": "Premium"})["items"][0]["id"]
+        erp.registrar_salida(1, self.u, pid, 10, "venta mostrador")
+        self.assertIn("sin stock", [l for l in self.chat("cera premium").splitlines() if "Premium" in l][0])
+
+    def test_producto_inactivo_no_aparece(self):
+        pid = erp.listar_productos(1, {"q": "Premium"})["items"][0]["id"]
+        erp.cambiar_estado_producto(1, self.u, pid, False)
+        self.assertNotIn("Cera Premium", self.chat("cera"))
+
+    def test_pedir_persona_crea_solicitud_sin_prometer_disponibilidad(self):
+        r = self.chat("quiero hablar con una persona")
+        self.assertIn("no puedo confirmar", r)
+        lista = derivaciones.listar(1, {})["items"]
+        self.assertEqual(len(lista), 1)
+        self.assertEqual(lista[0]["canal"], "web")
+        self.assertEqual(lista[0]["motivo"], "usuario_solicita_persona")
+        self.assertEqual(lista[0]["estado"], "pendiente")
+
+    def test_pedirlo_dos_veces_no_duplica(self):
+        self.chat("necesito un asesor")
+        self.chat("hablar con un humano")
+        self.assertEqual(len(derivaciones.listar(1, {})["items"]), 1)
+
+    def test_contacto_se_agrega_a_la_solicitud(self):
+        self.chat("quiero hablar con un ejecutivo")
+        r = self.chat("Juan Perez juan@correo.cl +56 9 1234 5678")
+        self.assertIn("agregué tus datos", r)
+        d = derivaciones.listar(1, {})["items"][0]
+        self.assertEqual(d["contacto_correo"], "juan@correo.cl")
+        self.assertEqual(d["contacto_nombre"], "Juan Perez")
+        self.assertEqual(len(derivaciones.listar(1, {})["items"]), 1)
+
+    def test_producto_no_encontrado_ofrece_y_deriva_solo_si_acepta(self):
+        r = self.chat("zzzxyz")
+        self.assertIn("¿Quieres que dejemos tu consulta", r)
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+        self.chat("si")
+        d = derivaciones.listar(1, {})["items"][0]
+        self.assertEqual(d["motivo"], "producto_no_encontrado")
+        self.assertIn("zzzxyz", d["detalle"])
+
+    def test_rechazar_oferta_no_crea_solicitud(self):
+        self.chat("zzzxyz")
+        self.chat("no")
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+
+    def test_busqueda_normal_no_dispara_derivacion(self):
+        self.chat("cera")
+        self.chat("1")
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+
+    def test_historial_de_chat_queda_en_la_solicitud(self):
+        import plataforma
+        self.chat("cera")
+        plataforma.registrar_intercambio("web", "s1", "cera", "respuesta", 1)
+        self.chat("quiero hablar con una persona")
+        did = derivaciones.listar(1, {})["items"][0]["id"]
+        det = derivaciones.detalle(1, did)
+        self.assertTrue(len(det["historial_conversacion"]) >= 2)
+
+    def test_empresas_no_comparten_catalogo_ni_solicitudes(self):
+        admin = {"id": 99, "usuario": "root", "rol": "admin", "empresa_id": None}
+        r = empresas.crear(admin, {"codigo": "otra", "nombre": "Otra SpA", "modulos": ["erp"]})
+        eid = r["id"] if "id" in r else r["empresa"]["id"]
+        erp.crear_producto(eid, self.u, {"codigo": "Z1", "nombre": "Llanta Especial", "precio": 50000, "stock": 3})
+        self.assertIn("Llanta Especial", self.chat("llanta", emp=eid))
+        self.assertNotIn("Llanta Especial", self.chat("llanta", emp=1, sesion="s9"))
+        self.assertNotIn("Cera Premium", self.chat("cera", emp=eid, sesion="s8"))
+        self.chat("quiero hablar con una persona", sesion="s7", emp=eid)
+        self.assertEqual(len(derivaciones.listar(eid, {})["items"]), 1)
+        self.assertEqual(len(derivaciones.listar(1, {})["items"]), 0)
+
+    def test_carrito_y_cotizacion_siguen_funcionando(self):
+        self.chat("cera premium")
+        self.assertIn("Agregado", self.chat("1"))
+        self.assertIn("Cotización generada", self.chat("cotizar"))
+
+
+if __name__ == "__main__":
+    unittest.main()

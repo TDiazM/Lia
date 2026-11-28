@@ -1,0 +1,599 @@
+"""
+API del panel de gestión (/api/panel/*) y rutas públicas de derivación (/api/derivaciones, /api/chat/config).
+
+Cada ruta del panel pasa SIEMPRE por _contexto(), que:
+  1. exige una sesión iniciada (401),
+  2. en las operaciones que modifican datos, rechaza peticiones que vengan de otros sitios (protección CSRF),
+  3. obliga a cambiar la contraseña temporal antes de seguir (403),
+  4. determina la empresa del usuario (el administrador general puede elegir otra con ?empresa=N para dar soporte),
+  5. calcula los permisos efectivos = rol + ajustes del usuario, limitados por los módulos que tiene la empresa,
+  6. exige el permiso de la ruta (403).
+El frontend también oculta lo que no corresponde, pero la verificación real ocurre aquí, en el servidor.
+"""
+import functools
+import sqlite3
+import threading
+import time
+from types import SimpleNamespace
+
+from fastapi import Body, HTTPException, Request
+from fastapi.responses import Response
+
+import auth
+import base
+import derivaciones
+import empresas
+import erp
+import permisos
+import plataforma
+import reportes
+import usuarios_srv
+from base import ErrorNegocio
+
+_ENVIOS = {}                 # ip -> instantes de las últimas solicitudes públicas de derivación
+_ENVIOS_LOCK = threading.Lock()
+MAX_DERIVACIONES_IP = 10
+VENTANA_SEG = 600
+
+
+def api(func):
+    """Convierte los errores de negocio en respuestas HTTP con un mensaje claro."""
+    @functools.wraps(func)
+    def envoltura(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except ErrorNegocio as e:
+            raise HTTPException(status_code=e.status, detail=e.mensaje)
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e).lower() or "busy" in str(e).lower():
+                raise HTTPException(status_code=503, detail="El sistema está ocupado. Inténtalo de nuevo en unos segundos.")
+            raise
+    return envoltura
+
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def _contexto(request: Request, permiso: str = None, mutar: bool = False, plataforma_global: bool = False) -> SimpleNamespace:
+    u = auth.usuario_actual(request)
+    if u is None:
+        raise HTTPException(status_code=401, detail="Inicia sesión para continuar")
+    if mutar:
+        auth._mismo_origen(request)
+    if u["debe_cambiar_clave"]:
+        raise HTTPException(status_code=403, detail="Debes cambiar tu contraseña temporal antes de continuar.")
+    if u["rol"] == "admin":
+        v = request.query_params.get("empresa", "")
+        emp_id = int(v) if v.isdigit() else 1
+    else:
+        emp_id = u.get("empresa_id")
+        if not emp_id:
+            raise HTTPException(status_code=403, detail="Tu usuario no pertenece a ninguna empresa.")
+    emp = empresas.obtener(emp_id)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+    perms = permisos.efectivos(u, emp["modulos"])
+    if permiso and permiso not in perms:
+        raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para esta operación (o el módulo no está habilitado).")
+    return SimpleNamespace(u=u, empresa=emp, emp=emp_id, modulos=emp["modulos"], perms=perms, ip=_ip(request))
+
+
+def _q(request: Request) -> dict:
+    return dict(request.query_params)
+
+
+def _archivo(datos_nombre_mime) -> Response:
+    datos, mime, nombre = datos_nombre_mime
+    return Response(content=datos, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{nombre}"', "Cache-Control": "no-store"})
+
+
+def _cuerpo(datos) -> dict:
+    return datos if isinstance(datos, dict) else {}
+
+
+def registrar(app):
+    P = "/api/panel"
+
+    # ================================================================ contexto
+    @app.get(P + "/contexto")
+    @api
+    def contexto(request: Request):
+        u = auth.usuario_actual(request)
+        if u is None:
+            raise HTTPException(status_code=401, detail="Inicia sesión para continuar")
+        if u["debe_cambiar_clave"]:
+            return {"usuario": {"usuario": u["usuario"], "rol": u["rol"]}, "debe_cambiar_clave": True, "secciones": [], "permisos": []}
+        c = _contexto(request)
+        r = {
+            "usuario": {"id": u["id"], "usuario": u["usuario"], "nombre": u["nombre"], "rol": u["rol"], "rol_etiqueta": permisos.ROLES.get(u["rol"], u["rol"])},
+            "debe_cambiar_clave": False,
+            "empresa": {"id": c.emp, "codigo": c.empresa["codigo"], "nombre": c.empresa["nombre"], "activa": c.empresa["activa"]},
+            "modulos": [{"id": m, "nombre": permisos.MODULOS[m]["nombre"]} for m in c.modulos],
+            "permisos": sorted(c.perms),
+            "secciones": permisos.secciones_visibles(c.perms, c.modulos),
+        }
+        if u["rol"] == "admin":
+            r["empresas"] = [{"id": e["id"], "nombre": e["nombre"], "activa": e["activa"]} for e in empresas.listar()]
+        return r
+
+    # ================================================================ catálogo
+    @app.get(P + "/catalogo")
+    @api
+    def catalogo_listar(request: Request):
+        c = _contexto(request, "catalogo.ver")
+        return erp.listar_productos(c.emp, _q(request))
+
+    @app.get(P + "/catalogo/opciones")
+    @api
+    def catalogo_opciones(request: Request):
+        c = _contexto(request, "catalogo.ver")
+        return erp.opciones_filtros(c.emp)
+
+    @app.get(P + "/catalogo/{pid}")
+    @api
+    def catalogo_ver(pid: int, request: Request):
+        c = _contexto(request, "catalogo.ver")
+        return erp.obtener_producto(c.emp, pid)
+
+    @app.post(P + "/catalogo")
+    @api
+    def catalogo_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "catalogo.editar", mutar=True)
+        return erp.crear_producto(c.emp, c.u, _cuerpo(datos), c.ip)
+
+    @app.put(P + "/catalogo/{pid}")
+    @api
+    def catalogo_editar(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "catalogo.editar", mutar=True)
+        return erp.editar_producto(c.emp, c.u, pid, _cuerpo(datos), c.ip)
+
+    @app.post(P + "/catalogo/{pid}/estado")
+    @api
+    def catalogo_estado(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "catalogo.editar", mutar=True)
+        activo = _cuerpo(datos).get("activo")
+        if not isinstance(activo, bool):
+            raise HTTPException(status_code=422, detail="Indica si el producto queda activo o inactivo.")
+        return erp.cambiar_estado_producto(c.emp, c.u, pid, activo, c.ip)
+
+    # ================================================================ inventario
+    @app.get(P + "/inventario/resumen")
+    @api
+    def inv_resumen(request: Request):
+        c = _contexto(request, "inventario.ver")
+        return erp.resumen_inventario(c.emp)
+
+    @app.get(P + "/inventario/alertas")
+    @api
+    def inv_alertas(request: Request):
+        c = _contexto(request, "inventario.ver")
+        return erp.alertas_stock(c.emp)
+
+    @app.get(P + "/inventario/productos")
+    @api
+    def inv_productos(request: Request):
+        c = _contexto(request, "inventario.ver")
+        return erp.listar_productos(c.emp, _q(request))
+
+    @app.get(P + "/inventario/movimientos")
+    @api
+    def inv_movimientos(request: Request):
+        c = _contexto(request, "inventario.ver")
+        return erp.listar_movimientos(c.emp, _q(request))
+
+    @app.get(P + "/inventario/exportar")
+    @api
+    def inv_exportar(request: Request):
+        c = _contexto(request, "inventario.exportar")
+        return _archivo(reportes.exportar_tabla("inventario", "Inventario", erp.filas_inventario(c.emp), _q(request).get("formato", "xlsx"),
+                                                f"{c.empresa['nombre']} · Generado el {base.ahora().strftime('%d/%m/%Y %H:%M')} (hora de Chile)"))
+
+    @app.post(P + "/inventario/{pid}/entrada")
+    @api
+    def inv_entrada(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "inventario.mover", mutar=True)
+        d = _cuerpo(datos)
+        return erp.registrar_entrada(c.emp, c.u, pid, d.get("cantidad"), d.get("motivo", ""), c.ip)
+
+    @app.post(P + "/inventario/{pid}/salida")
+    @api
+    def inv_salida(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "inventario.mover", mutar=True)
+        d = _cuerpo(datos)
+        return erp.registrar_salida(c.emp, c.u, pid, d.get("cantidad"), d.get("motivo", ""), c.ip)
+
+    @app.post(P + "/inventario/{pid}/ajuste")
+    @api
+    def inv_ajuste(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "inventario.ajustar", mutar=True)
+        d = _cuerpo(datos)
+        return erp.ajustar_stock(c.emp, c.u, pid, d.get("stock"), d.get("motivo", ""), c.ip)
+
+    @app.post(P + "/inventario/{pid}/minimo")
+    @api
+    def inv_minimo(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "inventario.ajustar", mutar=True)
+        return erp.definir_stock_minimo(c.emp, c.u, pid, _cuerpo(datos).get("minimo"), c.ip)
+
+    # ================================================================ ventas
+    @app.get(P + "/ventas/buscar")
+    @api
+    def ventas_buscar(request: Request):
+        c = _contexto(request, "ventas.crear")
+        return {"items": erp.buscar_para_venta(c.emp, _q(request).get("q", ""))}
+
+    @app.get(P + "/ventas")
+    @api
+    def ventas_listar(request: Request):
+        c = _contexto(request, "ventas.ver")
+        return erp.listar_ventas(c.emp, _q(request))
+
+    @app.get(P + "/ventas/{vid}")
+    @api
+    def ventas_ver(vid: int, request: Request):
+        c = _contexto(request, "ventas.ver")
+        return erp.detalle_venta(c.emp, vid)
+
+    @app.post(P + "/ventas")
+    @api
+    def ventas_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "ventas.crear", mutar=True)
+        return erp.crear_venta(c.emp, c.u, _cuerpo(datos), c.perms, c.ip)
+
+    @app.post(P + "/ventas/{vid}/anular")
+    @api
+    def ventas_anular(vid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "ventas.anular", mutar=True)
+        return erp.anular_venta(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
+
+    # ================================================================ caja
+    @app.get(P + "/caja/actual")
+    @api
+    def caja_actual(request: Request):
+        c = _contexto(request, "caja.ver")
+        return erp.caja_actual(c.emp)
+
+    @app.get(P + "/caja/historial")
+    @api
+    def caja_historial(request: Request):
+        c = _contexto(request, "caja.ver")
+        return {"cierres": erp.historial_cierres(c.emp, _q(request))}
+
+    @app.post(P + "/caja/abrir")
+    @api
+    def caja_abrir(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "caja.operar", mutar=True)
+        d = _cuerpo(datos)
+        return erp.abrir_caja(c.emp, c.u, d.get("monto_inicial"), d.get("observacion", ""), c.ip)
+
+    @app.post(P + "/caja/movimiento")
+    @api
+    def caja_movimiento(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "caja.operar", mutar=True)
+        d = _cuerpo(datos)
+        return erp.movimiento_caja(c.emp, c.u, d.get("tipo"), d.get("monto"), d.get("descripcion", ""), c.ip)
+
+    @app.post(P + "/caja/cerrar")
+    @api
+    def caja_cerrar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "caja.operar", mutar=True)
+        d = _cuerpo(datos)
+        return erp.cerrar_caja(c.emp, c.u, d.get("saldo_real"), d.get("observacion", ""), c.ip)
+
+    @app.get(P + "/caja/{cid}/reporte")
+    @api
+    def caja_reporte(cid: int, request: Request):
+        c = _contexto(request, "caja.ver")
+        return erp.reporte_caja(c.emp, cid)
+
+    @app.get(P + "/caja/{cid}/exportar")
+    @api
+    def caja_exportar(cid: int, request: Request):
+        c = _contexto(request, "caja.ver")
+        return _archivo(reportes.exportar_caja(erp.reporte_caja(c.emp, cid), _q(request).get("formato", "pdf"), c.empresa["nombre"]))
+
+    # ================================================================ chatbot
+    @app.get(P + "/chatbot/conversaciones")
+    @api
+    def chatbot_conversaciones(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        try:
+            limite = int(_q(request).get("limite", 100))
+        except ValueError:
+            limite = 100
+        return {"conversaciones": plataforma.listar_conversaciones(limite, c.emp)}
+
+    @app.get(P + "/chatbot/conversaciones/{conv_id}")
+    @api
+    def chatbot_conversacion(conv_id: int, request: Request):
+        c = _contexto(request, "chatbot.ver")
+        return plataforma.detalle_conversacion(conv_id, c.emp)
+
+    @app.get(P + "/chatbot/estadisticas")
+    @api
+    def chatbot_estadisticas(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        secciones = {"chatbot"} | ({"derivaciones"} if "derivaciones.ver" in c.perms else set())
+        return reportes.generar([c.emp], _q(request), secciones)
+
+    @app.get(P + "/chatbot/config")
+    @api
+    def chatbot_config(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        cfg = empresas.obtener_config(c.emp)
+        return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")} | {"codigo_empresa": c.empresa["codigo"]}
+
+    @app.put(P + "/chatbot/config")
+    @api
+    def chatbot_config_guardar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "chatbot.configurar", mutar=True)
+        d = {k: v for k, v in _cuerpo(datos).items() if k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+        cfg = empresas.guardar_config(c.u, c.emp, d, c.ip)
+        return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+
+    # ================================================================ derivaciones (solicitudes a personal)
+    @app.get(P + "/derivaciones")
+    @api
+    def deriv_listar(request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return derivaciones.listar(c.emp, _q(request))
+
+    @app.get(P + "/derivaciones/estadisticas")
+    @api
+    def deriv_estadisticas(request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        q = _q(request)
+        return derivaciones.estadisticas(c.emp, q.get("desde"), q.get("hasta"))
+
+    @app.get(P + "/derivaciones/asignables")
+    @api
+    def deriv_asignables(request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return {"trabajadores": derivaciones.asignables(c.emp)}
+
+    @app.get(P + "/derivaciones/{did}")
+    @api
+    def deriv_ver(did: int, request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return derivaciones.detalle(c.emp, did)
+
+    @app.post(P + "/derivaciones/{did}/estado")
+    @api
+    def deriv_estado(did: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        d = _cuerpo(datos)
+        return derivaciones.cambiar_estado(c.emp, c.u, did, d.get("estado"), d.get("nota", ""), c.ip)
+
+    @app.post(P + "/derivaciones/{did}/asignar")
+    @api
+    def deriv_asignar(did: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        d = _cuerpo(datos)
+        return derivaciones.asignar(c.emp, c.u, did, d.get("trabajador_id"), d.get("nota", ""), c.ip)
+
+    # ================================================================ reportes
+    def _empresas_reporte(c, request):
+        """Administrador general: puede pedir ?empresa=todas para ver todos sus clientes juntos."""
+        if c.u["rol"] == "admin" and request.query_params.get("empresa") == "todas":
+            return [e["id"] for e in empresas.listar()], set(permisos.ROL_PERMISOS["admin"])
+        return [c.emp], c.perms
+
+    @app.get(P + "/reportes/opciones")
+    @api
+    def reportes_opciones(request: Request):
+        c = _contexto(request, "reportes.ver")
+        ids, _ = _empresas_reporte(c, request)
+        return reportes.opciones(ids)
+
+    @app.get(P + "/reportes")
+    @api
+    def reportes_ver(request: Request):
+        c = _contexto(request, "reportes.ver")
+        ids, perms = _empresas_reporte(c, request)
+        return reportes.generar(ids, _q(request), _secciones_reporte(perms))
+
+    @app.get(P + "/reportes/exportar")
+    @api
+    def reportes_exportar(request: Request):
+        c = _contexto(request, "reportes.exportar")
+        ids, perms = _empresas_reporte(c, request)
+        q = _q(request)
+        tabla, formato = q.get("tabla", ""), q.get("formato", "xlsx")
+        sub = f"{c.empresa['nombre'] if len(ids) == 1 else 'Todas las empresas'} · Generado el {base.ahora().strftime('%d/%m/%Y %H:%M')} (hora de Chile) · Montos en CLP"
+        if tabla == "ventas_listado":
+            if "ventas.ver" not in perms:
+                raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para exportar ventas.")
+            filas = [{"N°": v["numero"], "Fecha": v["creada"].replace("T", " "), "Vendedor": v["vendedor"], "Cliente": v["cliente"], "Método de pago": v["metodo_pago"],
+                      "Subtotal (CLP)": v["subtotal"], "Descuento (CLP)": v["descuento"], "Total (CLP)": v["total"], "Estado": v["estado"]}
+                     for v in erp.listar_ventas(c.emp, {**q, "por_pagina": 200, "pagina": 1})["items"]]
+            return _archivo(reportes.exportar_tabla("ventas", "Ventas", filas, formato, sub))
+        if tabla == "movimientos_inventario":
+            if "inventario.ver" not in perms:
+                raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para exportar movimientos de inventario.")
+            filas = [{"Fecha": m["creado"].replace("T", " "), "Código": m["codigo"], "Producto": m["nombre"], "Tipo": m["tipo"], "Cantidad": m["cantidad"],
+                      "Stock antes": m["stock_antes"], "Stock después": m["stock_despues"], "Motivo": m["motivo"], "Responsable": m["usuario"]}
+                     for m in erp.listar_movimientos(c.emp, {**q, "por_pagina": 500, "pagina": 1})["items"]]
+            return _archivo(reportes.exportar_tabla("movimientos_inventario", "Movimientos de inventario", filas, formato, sub))
+        if tabla == "solicitudes_derivadas":
+            if "derivaciones.ver" not in perms:
+                raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para exportar solicitudes.")
+            filas = [{"N°": d["id"], "Fecha": d["creada"].replace("T", " "), "Canal": d["canal"], "Motivo": d["motivo_etiqueta"], "Estado": d["estado_etiqueta"],
+                      "Asignado a": d["asignado_nombre"], "Contacto": d["contacto_nombre"], "Teléfono": d["contacto_telefono"], "Correo": d["contacto_correo"]}
+                     for d in derivaciones.listar(c.emp, {**q, "por_pagina": 200, "pagina": 1})["items"]]
+            return _archivo(reportes.exportar_tabla("solicitudes", "Solicitudes derivadas a personal", filas, formato, sub))
+        todas = reportes.tablas(reportes.generar(ids, q, _secciones_reporte(perms)))
+        if tabla not in todas:
+            raise HTTPException(status_code=404, detail="Esa tabla no existe o no tienes permiso para verla.")
+        titulo, filas = todas[tabla]
+        return _archivo(reportes.exportar_tabla(tabla, titulo, filas, formato, sub))
+
+    def _secciones_reporte(perms) -> set:
+        mapa = {"ventas": "ventas.ver", "caja": "caja.ver", "inventario": "inventario.ver", "chatbot": "chatbot.ver", "derivaciones": "derivaciones.ver"}
+        return {s for s, p in mapa.items() if p in perms}
+
+    # ================================================================ clientes empresariales (solo administrador general)
+    @app.get(P + "/clientes")
+    @api
+    def clientes_listar(request: Request):
+        _contexto(request, "clientes.gestionar")
+        return {"clientes": empresas.listar(),
+                "modulos": [{"id": k, "nombre": v["nombre"], "descripcion": v["descripcion"]} for k, v in permisos.MODULOS.items()]}
+
+    @app.post(P + "/clientes")
+    @api
+    def clientes_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "clientes.gestionar", mutar=True)
+        return empresas.crear(c.u, _cuerpo(datos), c.ip)
+
+    @app.put(P + "/clientes/{eid}")
+    @api
+    def clientes_editar(eid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "clientes.gestionar", mutar=True)
+        return empresas.editar(c.u, eid, _cuerpo(datos), c.ip)
+
+    @app.post(P + "/clientes/{eid}/activo")
+    @api
+    def clientes_activar(eid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "clientes.gestionar", mutar=True)
+        activa = _cuerpo(datos).get("activa")
+        if not isinstance(activa, bool):
+            raise HTTPException(status_code=422, detail="Indica si la cuenta queda activa o desactivada.")
+        return empresas.activar(c.u, eid, activa, c.ip)
+
+    @app.put(P + "/clientes/{eid}/modulos")
+    @api
+    def clientes_modulos(eid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "clientes.gestionar", mutar=True)
+        return empresas.fijar_modulos(c.u, eid, _cuerpo(datos).get("modulos"), c.ip)
+
+    @app.get(P + "/plataforma/estadisticas")
+    @api
+    def plataforma_estadisticas(request: Request):
+        _contexto(request, "plataforma.ver")
+        return empresas.estadisticas_plataforma()
+
+    @app.get(P + "/plataforma/supervision")
+    @api
+    def plataforma_supervision(request: Request):
+        _contexto(request, "plataforma.ver")
+        return {"empresas": empresas.supervision()}
+
+    @app.get(P + "/actividad")
+    @api
+    def actividad(request: Request):
+        c = _contexto(request)
+        if "plataforma.ver" in c.perms:
+            return empresas.actividad(_q(request))
+        if "usuarios.gestionar" in c.perms:
+            return empresas.actividad(_q(request), empresa_id=c.emp)         # un administrador de empresa solo ve la actividad de la suya
+        raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para ver la actividad.")
+
+    # ================================================================ usuarios
+    @app.get(P + "/usuarios/meta")
+    @api
+    def usuarios_meta(request: Request):
+        c = _contexto(request, "usuarios.gestionar")
+        return usuarios_srv.meta(c.u)
+
+    @app.get(P + "/usuarios")
+    @api
+    def usuarios_listar(request: Request):
+        c = _contexto(request, "usuarios.gestionar")
+        return {"usuarios": usuarios_srv.listar(c.u, request.query_params.get("empresa") or None)}
+
+    @app.post(P + "/usuarios")
+    @api
+    def usuarios_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "usuarios.gestionar", mutar=True)
+        return usuarios_srv.crear(c.u, _cuerpo(datos), c.ip)
+
+    @app.put(P + "/usuarios/{uid}")
+    @api
+    def usuarios_editar(uid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "usuarios.gestionar", mutar=True)
+        return usuarios_srv.editar(c.u, uid, _cuerpo(datos), c.ip)
+
+    @app.post(P + "/usuarios/{uid}/activo")
+    @api
+    def usuarios_activar(uid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "usuarios.gestionar", mutar=True)
+        activo = _cuerpo(datos).get("activo")
+        if not isinstance(activo, bool):
+            raise HTTPException(status_code=422, detail="Indica si el usuario queda activo o desactivado.")
+        return usuarios_srv.activar(c.u, uid, activo, c.ip)
+
+    @app.post(P + "/usuarios/{uid}/clave")
+    @api
+    def usuarios_clave(uid: int, request: Request):
+        c = _contexto(request, "usuarios.gestionar", mutar=True)
+        return usuarios_srv.restablecer_clave(c.u, uid, c.ip)
+
+    @app.put(P + "/usuarios/{uid}/permisos")
+    @api
+    def usuarios_permisos(uid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "usuarios.gestionar", mutar=True)
+        d = _cuerpo(datos)
+        return usuarios_srv.fijar_permisos(c.u, uid, d.get("extra", []), d.get("quitar", []), c.ip)
+
+    @app.get(P + "/usuarios/{uid}/actividad")
+    @api
+    def usuarios_actividad(uid: int, request: Request):
+        c = _contexto(request, "usuarios.gestionar")
+        return {"actividad": usuarios_srv.actividad_usuario(c.u, uid)}
+
+    # ================================================================ configuración de la empresa
+    CLAVES_CONFIG = ("ventas_requieren_caja", "descuento_max_pct")
+
+    @app.get(P + "/config")
+    @api
+    def config_ver(request: Request):
+        c = _contexto(request, "config.editar")
+        cfg = empresas.obtener_config(c.emp)
+        return {"empresa": {"id": c.emp, "codigo": c.empresa["codigo"], "nombre": c.empresa["nombre"]}, "config": {k: cfg[k] for k in CLAVES_CONFIG}}
+
+    @app.put(P + "/config")
+    @api
+    def config_guardar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "config.editar", mutar=True)
+        d = {k: v for k, v in _cuerpo(datos).items() if k in CLAVES_CONFIG}
+        cfg = empresas.guardar_config(c.u, c.emp, d, c.ip)
+        return {"config": {k: cfg[k] for k in CLAVES_CONFIG}}
+
+    # ================================================================ rutas PÚBLICAS (chatbot web y tótem)
+    @app.get("/api/chat/config")
+    @api
+    def chat_config(request: Request):
+        """Título, bienvenida y color del asistente de una empresa (los usa widget.js)."""
+        eid = empresas.id_por_codigo(request.query_params.get("empresa", "pits"))
+        if eid is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        cfg = empresas.obtener_config(eid)
+        return {"titulo": cfg.get("asistente_nombre", ""), "bienvenida": cfg.get("asistente_bienvenida", ""), "color": cfg.get("asistente_color", "")}
+
+    @app.post("/api/derivaciones")
+    @api
+    def derivacion_publica(request: Request, datos: dict = Body(...)):
+        """El botón «Hablar con una persona» (tótem y chatbot). Solo registra la solicitud; no garantiza que alguien esté disponible."""
+        ip = _ip(request)
+        ahora = time.time()
+        with _ENVIOS_LOCK:
+            recientes = [t for t in _ENVIOS.get(ip, []) if ahora - t < VENTANA_SEG]
+            if len(recientes) >= MAX_DERIVACIONES_IP:
+                _ENVIOS[ip] = recientes
+                raise HTTPException(status_code=429, detail="Demasiadas solicitudes. Inténtalo más tarde.")
+            recientes.append(ahora)
+            _ENVIOS[ip] = recientes
+            if len(_ENVIOS) > 5000:
+                _ENVIOS.clear()
+        d = _cuerpo(datos)
+        eid = empresas.id_por_codigo(d.get("empresa") or "pits")
+        if eid is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        r = derivaciones.crear(eid, str(d.get("canal") or "web"), str(d.get("sesion") or ""), str(d.get("motivo") or "usuario_solicita_persona"),
+                               str(d.get("detalle") or ""), d.get("contacto"), d.get("contexto"), ip)
+        return {"ok": True, "id": r["id"], "estado": r["estado"], "ya_existia": bool(r.get("ya_existia")), "mensaje": MENSAJE_DERIVACION}
+
+
+MENSAJE_DERIVACION = ("Tu solicitud quedó registrada y pendiente de revisión por el equipo. "
+                      "No podemos confirmar que haya alguien disponible en este momento ni cuándo te responderán.")
