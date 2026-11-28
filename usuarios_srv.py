@@ -17,6 +17,11 @@ import permisos
 from base import ErrorNegocio, ahora_iso, auditar, entero, filas_a_dicts, lectura, transaccion
 
 
+# El administrador general solo gestiona administradores de Lia y la cuenta de administrador de cada empresa.
+# Los trabajadores (vendedores, atención) los administra cada empresa: Lia no los ve.
+ROLES_DEL_ADMIN = ("admin", "cliente")
+
+
 def _es_admin(actor: dict) -> bool:
     return actor.get("rol") == "admin"
 
@@ -32,7 +37,7 @@ def _publico(f, empresas: dict = None) -> dict:
 
 def meta(actor: dict) -> dict:
     """Roles que puede asignar quien consulta y el catálogo de permisos."""
-    roles = list(permisos.ROLES) if _es_admin(actor) else list(permisos.ROLES_EMPRESA)
+    roles = list(ROLES_DEL_ADMIN) if _es_admin(actor) else list(permisos.ROLES_EMPRESA)
     with lectura() as c:
         empresas = filas_a_dicts(c.execute("SELECT id, nombre FROM empresas WHERE activa=1 ORDER BY nombre").fetchall()) if _es_admin(actor) else []
     return {
@@ -46,6 +51,8 @@ def _cargar(c, actor: dict, uid: int):
     f = c.execute("SELECT * FROM usuarios WHERE id=?", (uid,)).fetchone()
     if f is None:
         raise ErrorNegocio("Usuario no encontrado.", 404)
+    if _es_admin(actor) and f["rol"] not in ROLES_DEL_ADMIN:
+        raise ErrorNegocio("Usuario no encontrado.", 404)
     if not _es_admin(actor) and (f["empresa_id"] != actor.get("empresa_id") or f["rol"] == "admin"):
         raise ErrorNegocio("Usuario no encontrado.", 404)       # no se revela que existe en otra empresa
     return f
@@ -56,9 +63,9 @@ def listar(actor: dict, empresa_id=None) -> list:
         empresas = {r["id"]: r["nombre"] for r in c.execute("SELECT id, nombre FROM empresas")}
         if _es_admin(actor):
             if empresa_id not in (None, ""):
-                filas = c.execute("SELECT * FROM usuarios WHERE empresa_id=? ORDER BY usuario", (entero(empresa_id, "Empresa", 1, 10 ** 9),)).fetchall()
+                filas = c.execute("SELECT * FROM usuarios WHERE empresa_id=? AND rol IN ('admin','cliente') ORDER BY usuario", (entero(empresa_id, "Empresa", 1, 10 ** 9),)).fetchall()
             else:
-                filas = c.execute("SELECT * FROM usuarios ORDER BY rol!='admin', empresa_id, usuario").fetchall()
+                filas = c.execute("SELECT * FROM usuarios WHERE rol IN ('admin','cliente') ORDER BY rol!='admin', empresa_id, usuario").fetchall()
         else:
             filas = c.execute("SELECT * FROM usuarios WHERE empresa_id=? AND rol!='admin' ORDER BY usuario", (actor.get("empresa_id"),)).fetchall()
     return [_publico(f, empresas) for f in filas]
@@ -67,6 +74,8 @@ def listar(actor: dict, empresa_id=None) -> list:
 def _validar_rol_asignable(actor: dict, rol: str):
     if rol not in permisos.ROLES:
         raise ErrorNegocio("Rol no válido.")
+    if _es_admin(actor) and rol not in ROLES_DEL_ADMIN:
+        raise ErrorNegocio("Los trabajadores de cada empresa los administra la propia empresa desde su panel.", 403)
     if rol == "admin" and not _es_admin(actor):
         raise ErrorNegocio("No tienes permiso para crear administradores generales.", 403)
 
@@ -93,8 +102,18 @@ def crear(actor: dict, datos: dict, ip: str = "") -> dict:
     sal, h = auth.preparar_clave(clave)
     with transaccion() as c:
         eid = _empresa_destino(c, actor, rol, datos.get("empresa_id"))
+        if eid is not None:
+            # ID de trabajador: el acceso queda como "<empresa>.<id>", así nunca choca con administradores de Lia ni con otras empresas.
+            cod = c.execute("SELECT codigo FROM empresas WHERE id=?", (eid,)).fetchone()["codigo"]
+            pref = cod + "."
+            if not usuario.lower().startswith(pref.lower()):
+                usuario = pref + usuario
+            try:
+                usuario = auth.validar_nombre_usuario(usuario)
+            except ValueError as e:
+                raise ErrorNegocio("El ID de trabajador es demasiado largo o tiene caracteres no válidos." if "largo" in str(e).lower() or "40" in str(e) else str(e))
         if c.execute("SELECT 1 FROM usuarios WHERE usuario=?", (usuario,)).fetchone():
-            raise ErrorNegocio("Ese usuario ya existe.", 409)
+            raise ErrorNegocio("Ese ID de trabajador ya existe en esta empresa.", 409)
         uid = c.execute(
             "INSERT INTO usuarios (usuario, rol, sal, clave_hash, activo, creado, empresa_id, nombre, debe_cambiar_clave) VALUES (?,?,?,?,1,?,?,?,1)",
             (usuario, rol, sal, h, ahora_iso(), eid, nombre)).lastrowid

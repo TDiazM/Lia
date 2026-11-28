@@ -7,7 +7,25 @@ import unittest
 from helpers import BaseTest
 
 from starlette.requests import Request
-from fastapi import FastAPI, HTTPException
+from fastapi import HTTPException
+
+
+class FastAPI:
+    """Registro mínimo de rutas: así la prueba funciona igual con FastAPI real o con el sustituto."""
+    def __init__(self):
+        self.rutas = {}
+
+    def _reg(self, metodo):
+        def deco(ruta, **k):
+            def f(func):
+                self.rutas[(metodo, ruta)] = func
+                return func
+            return f
+        return deco
+
+    def get(self, ruta, **k): return self._reg("GET")(ruta)
+    def post(self, ruta, **k): return self._reg("POST")(ruta)
+    def put(self, ruta, **k): return self._reg("PUT")(ruta)
 
 import auth
 import empresas
@@ -150,10 +168,18 @@ class TestAislamiento(RutasBase):
         self.assertEqual(self.codigo("GET", f"/api/panel/catalogo/{pid}", self.t2), 404)
         self.assertEqual(self.codigo("POST", f"/api/panel/inventario/{pid}/entrada", self.t2, datos={"cantidad": 5, "motivo": "x"}), 404)
 
-    def test_admin_general_puede_mirar_otra_empresa(self):
+    def test_admin_general_no_entra_a_la_operacion_de_las_empresas(self):
         self.llamar("POST", "/api/panel/catalogo", self.t2, datos={"codigo": "O1", "nombre": "De Otra", "precio": 9})
-        ver = self.llamar("GET", "/api/panel/catalogo", self.token(self.admin), query=f"empresa={self.otra}")
-        self.assertIn("De Otra", [p["nombre"] for p in ver["items"]])
+        ta = self.token(self.admin)
+        for ruta in ("catalogo", "inventario/resumen", "ventas", "caja/actual", "reportes", "chatbot/estadisticas", "derivaciones", "derivaciones/estadisticas", "config"):
+            for emp in (str(self.otra), "1", "todas"):
+                self.assertEqual(self.codigo("GET", "/api/panel/" + ruta, ta, query=f"empresa={emp}"), 403, ruta)
+        self.assertEqual(self.codigo("POST", "/api/panel/catalogo", ta, datos={"codigo": "X", "nombre": "X", "precio": 1}, query=f"empresa={self.otra}"), 403)
+        usuarios = [u["usuario"] for u in self.llamar("GET", "/api/panel/usuarios", ta)["usuarios"]]
+        self.assertNotIn("gerente1", [u for u in usuarios if u.startswith("vend")])
+        ctx = self.llamar("GET", "/api/panel/contexto", ta)
+        self.assertEqual({s["id"] for s in ctx["secciones"]}, {"inicio", "clientes", "usuarios"})
+        self.assertNotIn("empresas", ctx)
 
     def test_empresa_desactivada_pierde_acceso(self):
         empresas.activar(self.admin, self.otra, False)
@@ -239,6 +265,44 @@ class TestDerivacionPublica(RutasBase):
         c = self.llamar("GET", "/api/chat/config", query="empresa=pits")
         self.assertIn("titulo", c)
         self.assertEqual(self.codigo("GET", "/api/chat/config", query="empresa=zzz"), 404)
+
+
+class TestDetalleSoloAdminsLia(RutasBase):
+    def setUp(self):
+        super().setUp()
+        self.admin = self.usuario("tomas", "admin")
+        self.cliente = self.usuario("gerente", "cliente", empresa_id=1)
+        self.llamar("POST", "/api/derivaciones", datos={"empresa": "pits", "canal": "web", "sesion": "sa"})
+        self.llamar("POST", "/api/derivaciones", datos={"empresa": "pits", "canal": "totem", "sesion": "tb"})
+        import plataforma
+        plataforma.registrar_intercambio("web", "sa", "hola", "ok", 1)
+        tc = self.token(self.cliente)
+        did = self.llamar("GET", "/api/panel/derivaciones", tc)["items"][0]["id"]
+        self.llamar("POST", f"/api/panel/derivaciones/{did}/asignar", tc, datos={"trabajador_id": self.cliente["id"]})
+        self.llamar("POST", f"/api/panel/derivaciones/{did}/estado", tc, datos={"estado": "contactada"})
+
+    def test_admin_lia_ve_asignacion_y_desglose_por_canal(self):
+        ta = self.token(self.admin)
+        pits = [e for e in self.llamar("GET", "/api/panel/plataforma/atencion", ta)["empresas"] if e["id"] == 1][0]
+        der = pits["derivaciones"]
+        t = [x for x in der["asignacion"] if x["trabajador"] != "Sin asignar"][0]
+        self.assertEqual((t["total"], t["contactada"]), (1, 1))
+        self.assertEqual(len(t["solicitudes"]), 1)
+        self.assertEqual({k["canal"] for k in der["por_canal_estado"]}, {"web", "totem"})
+        self.assertIn("promedio_consultas_por_conversacion", pits["chatbot"]["por_canal"][0])
+        self.assertNotIn("items", pits["derivaciones"])                       # solo cifras: sin contactos ni mensajes
+        self.assertEqual(self.codigo("GET", "/api/panel/plataforma/atencion", self.token(self.cliente)), 403)
+
+    def test_cliente_de_lia_no_ve_el_desglose(self):
+        tc = self.token(self.cliente)
+        st = self.llamar("GET", "/api/panel/derivaciones/estadisticas", tc)
+        self.assertNotIn("asignacion", st)
+        self.assertNotIn("por_canal_estado", st)
+        rep = self.llamar("GET", "/api/panel/reportes", tc)
+        self.assertNotIn("serie_canal", rep["chatbot"])
+        self.assertNotIn("por_trabajador_estado", rep["derivaciones"])
+        self.assertNotIn("asignacion", self.llamar("GET", "/api/panel/chatbot/estadisticas", tc))
+        self.assertEqual(self.codigo("GET", "/api/panel/reportes/exportar", tc, query="tabla=derivaciones_trabajador&formato=csv"), 404)
 
 
 if __name__ == "__main__":

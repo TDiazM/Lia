@@ -221,50 +221,53 @@ def guardar_config(actor: dict, empresa_id: int, datos: dict, ip: str = "") -> d
 
 # ---------------------------------------------------------------- estadísticas y supervisión (admin general)
 def estadisticas_plataforma() -> dict:
-    hoy = base.hoy()
-    mes = hoy[:7]
+    """Cifras generales para el administrador de Lia: clientes, servicios contratados y cuentas. No incluye ventas, caja, inventario ni conversaciones."""
     with lectura() as c:
         def uno(sql, *a):
             return c.execute(sql, a).fetchone()[0]
         mods = {m: uno("SELECT COUNT(*) FROM empresa_modulos em JOIN empresas e ON e.id=em.empresa_id WHERE em.modulo=? AND em.activo=1 AND e.activa=1", m) for m in permisos.MODULOS}
         return {
             "empresas": {"total": uno("SELECT COUNT(*) FROM empresas"), "activas": uno("SELECT COUNT(*) FROM empresas WHERE activa=1")},
-            "usuarios": {"total": uno("SELECT COUNT(*) FROM usuarios"), "activos": uno("SELECT COUNT(*) FROM usuarios WHERE activo=1")},
+            "usuarios": {"total": uno("SELECT COUNT(*) FROM usuarios WHERE rol IN ('admin','cliente')"), "activos": uno("SELECT COUNT(*) FROM usuarios WHERE activo=1 AND rol IN ('admin','cliente')")},
             "modulos": [{"id": m, "nombre": permisos.MODULOS[m]["nombre"], "empresas": n} for m, n in mods.items()],
-            "ventas": {"hoy": uno("SELECT COUNT(*) FROM erp_ventas WHERE estado='completada' AND substr(creada,1,10)=?", hoy),
-                       "mes_monto": uno("SELECT COALESCE(SUM(total),0) FROM erp_ventas WHERE estado='completada' AND substr(creada,1,7)=?", mes),
-                       "mes_cantidad": uno("SELECT COUNT(*) FROM erp_ventas WHERE estado='completada' AND substr(creada,1,7)=?", mes)},
-            "conversaciones": {"total": uno("SELECT COUNT(*) FROM conversaciones"), "hoy": uno("SELECT COUNT(*) FROM conversaciones WHERE substr(creada,1,10)=?", hoy)},
-            "derivaciones": {"pendientes": uno("SELECT COUNT(*) FROM derivaciones WHERE estado='pendiente'"),
-                             "abiertas": uno("SELECT COUNT(*) FROM derivaciones WHERE estado IN ('pendiente','en_atencion')")},
-            "productos": uno("SELECT COUNT(*) FROM erp_productos WHERE estado='activo'"),
             "solicitudes_contacto": uno("SELECT COUNT(*) FROM solicitudes"),
         }
 
 
 def supervision() -> list:
-    """Estado de los módulos de cada empresa: qué tienen habilitado y cuándo fue la última actividad real de cada uno."""
+    """Clientes y servicios que tiene contratados cada uno. Nada de su operación interna."""
     with lectura() as c:
-        salida = []
-        for e in c.execute("SELECT id, codigo, nombre, activa FROM empresas ORDER BY id").fetchall():
-            eid = e["id"]
-            ult = lambda sql: (c.execute(sql, (eid,)).fetchone()[0])  # noqa: E731
-            salida.append({
-                "id": eid, "codigo": e["codigo"], "nombre": e["nombre"], "activa": bool(e["activa"]),
-                "modulos": modulos_activos(c, eid),
-                "ultima_venta": ult("SELECT MAX(creada) FROM erp_ventas WHERE empresa_id=?"),
-                "ultima_conversacion": ult("SELECT MAX(actualizada) FROM conversaciones WHERE empresa_id=?"),
-                "ultima_solicitud_derivada": ult("SELECT MAX(creada) FROM derivaciones WHERE empresa_id=?"),
-                "ultimo_movimiento_stock": ult("SELECT MAX(creado) FROM erp_movimientos WHERE empresa_id=?"),
-                "derivaciones_pendientes": ult("SELECT COUNT(*) FROM derivaciones WHERE empresa_id=? AND estado='pendiente'"),
-                "caja_abierta": bool(ult("SELECT COUNT(*) FROM erp_cajas WHERE empresa_id=? AND estado='abierta'")),
-            })
+        return [{"id": e["id"], "codigo": e["codigo"], "nombre": e["nombre"], "activa": bool(e["activa"]), "modulos": modulos_activos(c, e["id"])}
+                for e in c.execute("SELECT id, codigo, nombre, activa FROM empresas ORDER BY id").fetchall()]
+
+
+def atencion_por_empresa(filtros: dict) -> list:
+    """Uso del servicio de atención por empresa, solo con cifras (canales, estados, asignación). Sin conversaciones, contactos ni ventas."""
+    import derivaciones
+    import reportes
+    desde, hasta = str(filtros.get("desde") or "") or None, str(filtros.get("hasta") or "") or None
+    with lectura() as c:
+        filas = c.execute("SELECT id, codigo, nombre, activa FROM empresas ORDER BY nombre").fetchall()
+        lista = [(f, modulos_activos(c, f["id"])) for f in filas]
+    salida = []
+    for f, mods in lista:
+        if not ({"erp", "chatbot", "flujo"} & set(mods)):
+            continue
+        rep = reportes.generar([f["id"]], {"desde": desde, "hasta": hasta}, ("chatbot",), detallado=True)["chatbot"]
+        der = derivaciones.estadisticas(f["id"], desde, hasta, detallado=True)
+        salida.append({
+            "id": f["id"], "nombre": f["nombre"], "activa": bool(f["activa"]), "modulos": mods,
+            "chatbot": {"consultas": rep["consultas"], "conversaciones": rep["conversaciones"], "por_canal": rep["por_canal"]},
+            "derivaciones": {"total": der["total"], "pendientes": der["pendientes"], "por_canal_estado": der["por_canal_estado"], "asignacion": der["asignacion"]},
+        })
     return salida
 
 
-def actividad(filtros: dict, empresa_id=None) -> dict:
+def actividad(filtros: dict, empresa_id=None, solo_plataforma: bool = False) -> dict:
     """Registro de actividad (auditoría). Si empresa_id viene fijado, solo muestra esa empresa."""
     donde, params = [], []
+    if solo_plataforma:         # el administrador de Lia ve la gestión de clientes, no lo que hace cada empresa por dentro
+        donde.append("(a.accion IN ('empresa.crear','empresa.editar','empresa.activar','empresa.modulos') OR a.usuario_id IN (SELECT id FROM usuarios WHERE rol='admin'))")
     if empresa_id is not None:
         donde.append("a.empresa_id = ?")
         params.append(empresa_id)

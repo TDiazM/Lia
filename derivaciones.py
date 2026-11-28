@@ -233,7 +233,7 @@ def asignar(empresa_id: int, usuario: dict, did: int, trabajador_id, nota: str =
     return detalle(empresa_id, did)
 
 
-def estadisticas(empresa_id: int, desde: str = None, hasta: str = None) -> dict:
+def estadisticas(empresa_id: int, desde: str = None, hasta: str = None, detallado: bool = False) -> dict:
     desde, hasta = base.fecha_iso(desde, "Desde"), base.fecha_iso(hasta, "Hasta")
     donde, params = ["d.empresa_id = ?"], [empresa_id]
     if desde:
@@ -260,7 +260,11 @@ def estadisticas(empresa_id: int, desde: str = None, hasta: str = None) -> dict:
         except ValueError:
             pass
     total = sum(por_estado.values())
+    extra = {}
+    if detallado:       # solo para los administradores de la plataforma
+        extra = _desglose(empresa_id, sql, params)
     return {
+        **extra,
         "total": total,
         "por_estado": [{"estado": e, "etiqueta": ETIQUETA_ESTADO[e], "cantidad": por_estado.get(e, 0)} for e in ESTADOS],
         "por_canal": [{"canal": k, "cantidad": v} for k, v in sorted(por_canal.items())],
@@ -272,3 +276,20 @@ def estadisticas(empresa_id: int, desde: str = None, hasta: str = None) -> dict:
         "minutos_primera_atencion": round(sum(minutos) / len(minutos), 1) if minutos else None,
         "por_dia": por_dia,
     }
+
+
+def _desglose(empresa_id: int, sql: str, params: list) -> dict:
+    """Por trabajador asignado y por canal: cuántas solicitudes hay en cada estado y cuáles son (números de atención)."""
+    trab, canal = {}, {}
+    with lectura() as c:
+        filas = c.execute(f"SELECT d.id, d.estado, d.canal, COALESCE(NULLIF(d.asignado_nombre,''), 'Sin asignar') trabajador, d.asignado_id FROM derivaciones d{sql} ORDER BY d.id DESC", params).fetchall()
+    for f in filas:
+        t = trab.setdefault(f["trabajador"], {"trabajador": f["trabajador"], "asignado_id": f["asignado_id"], "total": 0, **{e: 0 for e in ESTADOS}, "solicitudes": []})
+        t["total"] += 1
+        t[f["estado"]] += 1
+        if len(t["solicitudes"]) < 40:
+            t["solicitudes"].append({"id": f["id"], "estado": f["estado"], "etiqueta": ETIQUETA_ESTADO[f["estado"]]})
+        k = canal.setdefault(f["canal"], {"canal": f["canal"], "total": 0, **{e: 0 for e in ESTADOS}})
+        k["total"] += 1
+        k[f["estado"]] += 1
+    return {"asignacion": sorted(trab.values(), key=lambda t: -t["total"]), "por_canal_estado": sorted(canal.values(), key=lambda k: -k["total"])}

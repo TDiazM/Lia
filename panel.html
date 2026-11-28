@@ -91,7 +91,11 @@
   #toast div.err{background:var(--terra-600)}
   .enlaces{font-size:12px;margin:14px 6px 0;opacity:.85}
   .enlaces a{color:var(--mint-200)}
-  .menu-mov{display:none}
+  .sesion-box{border:2px solid #e0584a;background:rgba(224,88,74,.18);border-radius:12px;padding:8px;margin:0 0 14px;display:grid;gap:6px}
+  .sesion-box .quien-s{font-size:11px;opacity:.9;margin:0 2px 2px;word-break:break-word}
+  .sesion-box button{background:#e0584a;color:#fff;border:0;border-radius:8px;font:inherit;font-size:13px;font-weight:700;padding:8px 10px;cursor:pointer;width:100%}
+  .sesion-box button:hover{background:#c9473a}
+  .sesion-box button:focus-visible{outline:2px solid #fff;outline-offset:2px}
   @media (max-width:820px){
     #app{grid-template-columns:1fr}
     aside{position:static;height:auto}
@@ -108,6 +112,7 @@
   <aside>
     <h1>Lia <span>gestión</span></h1>
     <div class="emp" id="emp-nombre"></div>
+    <div class="sesion-box" id="sesion-box"></div>
     <nav id="menu" aria-label="Secciones"></nav>
     <div class="enlaces" id="enlaces"></div>
   </aside>
@@ -128,6 +133,7 @@
   var $vista = document.getElementById('vista');
   var ESTADO_DER = { pendiente: 'Pendiente', en_atencion: 'En atención', contactada: 'Contactada', cerrada: 'Cerrada' };
   var CANAL = { web: 'Chatbot web', totem: 'Tótem' };
+  var MOD_NOMBRE = { erp: 'ERP con chatbot', chatbot: 'Chatbot independiente', flujo: 'Módulo de flujo', ventas: 'Sistema de ventas' };
   var METODOS = { efectivo: 'Efectivo', debito: 'Débito', credito: 'Crédito', transferencia: 'Transferencia', otro: 'Otro' };
   var TIPO_MOV = { entrada: 'Entrada', salida: 'Salida', ajuste: 'Ajuste', venta: 'Venta', anulacion: 'Anulación de venta' };
 
@@ -287,30 +293,49 @@
   }
 
   // ------------------------------------------------------------ INICIO
+  var ateDesde = '', ateHasta = '';
   function vInicio() {
     var tareas = [], claves = [];
     function pedir(k, p) { claves.push(k); tareas.push(p.catch(function () { return null; })); }
-    if (tiene('plataforma.ver')) { pedir('plat', get('/plataforma/estadisticas', null, true)); pedir('sup', get('/plataforma/supervision', null, true)); }
+    if (tiene('plataforma.ver')) { pedir('plat', get('/plataforma/estadisticas', null, true)); pedir('sup', get('/plataforma/supervision', null, true)); pedir('ate', get('/plataforma/atencion', { desde: ateDesde, hasta: ateHasta }, true)); }
     if (tiene('inventario.ver')) pedir('inv', get('/inventario/resumen'));
     if (tiene('caja.ver')) pedir('caja', get('/caja/actual'));
     if (tiene('derivaciones.ver')) pedir('der', get('/derivaciones/estadisticas'));
     if (tiene('ventas.ver')) { var hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); pedir('ven', get('/ventas', { desde: hoy, hasta: hoy, estado: 'completada', por_pagina: 1 })); }
     return Promise.all(tareas).then(function (r) {
       var d = {}; claves.forEach(function (k, i) { d[k] = r[i]; });
-      var h = '<h2>Inicio</h2><p class="sub">Resumen de ' + esc(ctx.empresa.nombre) + '.</p>';
+      var h = '<h2>Inicio</h2><p class="sub">' + (ctx.usuario.rol === 'admin' ? 'Resumen de la plataforma.' : 'Resumen de ' + esc(ctx.empresa.nombre) + '.') + '</p>';
       if (d.plat) {
         var p = d.plat;
-        h += '<h3>Plataforma</h3><div class="grid kpis">' + kpi('Clientes activos', p.empresas.activas, 'de ' + p.empresas.total) + kpi('Usuarios activos', p.usuarios.activos, 'de ' + p.usuarios.total) +
-          kpi('Ventas hoy', p.ventas.hoy, 'Mes: ' + clp(p.ventas.mes_monto)) + kpi('Conversaciones hoy', p.conversaciones.hoy, 'Total ' + num(p.conversaciones.total)) +
-          kpi('Solicitudes abiertas', p.derivaciones.abiertas, p.derivaciones.pendientes + ' pendientes', p.derivaciones.pendientes > 0) + '</div>';
+        h += '<div class="nota">Este panel es de la plataforma: muestra tus clientes y los servicios que contrataron. La operación interna de cada empresa (ventas, catálogo, caja, trabajadores, conversaciones) es privada de la empresa y no se muestra aquí.</div>';
+        h += '<h3>Plataforma</h3><div class="grid kpis">' + kpi('Clientes activos', p.empresas.activas, 'de ' + p.empresas.total) + kpi('Cuentas de administración', p.usuarios.activos, 'de ' + p.usuarios.total) +
+          kpi('Solicitudes de contacto', p.solicitudes_contacto, 'recibidas por la web') + '</div>';
         h += '<h3>Uso de módulos</h3><div class="grid kpis">' + p.modulos.map(function (m) { return kpi(m.nombre, m.empresas, 'empresa(s)'); }).join('') + '</div>';
       }
       if (d.sup) {
-        h += '<h3>Supervisión de clientes</h3>' + tabla(['Cliente', 'Estado', 'Módulos', 'Última venta', 'Última conversación', 'Solicitudes pendientes', 'Caja'],
+        h += '<h3>Clientes y servicios contratados</h3>' + tabla(['Cliente', 'Estado', 'Servicios contratados'],
           d.sup.empresas.map(function (e) {
-            return '<tr><td>' + esc(e.nombre) + '</td><td>' + (e.activa ? badge('Activa') : badge('Desactivada', 'b-gris')) + '</td><td>' + esc(e.modulos.join(', ')) + '</td><td>' + fecha(e.ultima_venta) + '</td><td>' + fecha(e.ultima_conversacion) +
-              '</td><td>' + (e.derivaciones_pendientes ? badge(e.derivaciones_pendientes, 'b-rojo') : '0') + '</td><td>' + (e.caja_abierta ? badge('Abierta', 'b-ama') : 'Cerrada') + '</td></tr>';
+            return '<tr><td>' + esc(e.nombre) + '</td><td>' + (e.activa ? badge('Activa') : badge('Desactivada', 'b-gris')) + '</td><td>' + esc(e.modulos.map(function (m) { return (MOD_NOMBRE[m] || m); }).join(', ') || '—') + '</td></tr>';
           }));
+      }
+      if (d.ate) {
+        var ce = function (e) { return e ? '<td class="num">' + e + '</td>' : '<td class="num" style="opacity:.4">0</td>'; };
+        h += '<h3>Atención por empresa <span class="badge b-ama">Solo administradores de Lia</span></h3><div class="card"><div class="filtros"><label>Desde<input type="date" id="ate-d" value="' + esc(ateDesde) + '"></label><label>Hasta<input type="date" id="ate-h" value="' + esc(ateHasta) + '"></label><button class="btn sec" id="ate-ok" type="button">Aplicar</button></div><p class="sub" style="margin:8px 0 0">Solo cifras de uso del servicio por canal y estado. No incluye el contenido de las conversaciones ni los datos de los clientes de cada empresa.</p></div>';
+        if (!d.ate.empresas.length) h += '<div class="nota">Ninguna empresa tiene contratado un servicio de atención.</div>';
+        d.ate.empresas.forEach(function (e) {
+          h += '<h3>' + esc(e.nombre) + '</h3><div class="grid kpis">' + kpi('Consultas', num(e.chatbot.consultas)) + kpi('Conversaciones', num(e.chatbot.conversaciones)) + kpi('Solicitudes derivadas', e.derivaciones.total, e.derivaciones.pendientes + ' pendientes', e.derivaciones.pendientes > 0) + '</div>';
+          h += '<div class="card"><b>Por canal: consultas y conversaciones</b>' + tabla(['Canal', '#Consultas', '#Conversaciones', '#Consultas por conversación'], e.chatbot.por_canal.map(function (x) {
+            return '<tr><td>' + esc(CANAL[x.canal] || x.canal) + '</td><td class="num">' + num(x.consultas) + '</td><td class="num">' + num(x.conversaciones) + '</td><td class="num">' + (x.promedio_consultas_por_conversacion || 0) + '</td></tr>';
+          })) + '</div>';
+          h += '<div class="card"><b>Solicitudes por canal y estado</b>' + tabla(['Canal', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas'], e.derivaciones.por_canal_estado.map(function (k) {
+            return '<tr><td>' + esc(CANAL[k.canal] || k.canal) + '</td><td class="num"><b>' + k.total + '</b></td>' + ce(k.pendiente) + ce(k.en_atencion) + ce(k.contactada) + ce(k.cerrada) + '</tr>';
+          })) + '</div>';
+          h += '<div class="card"><b>Asignación por trabajador</b>' + tabla(['Trabajador', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas', 'N° de atención'], e.derivaciones.asignacion.map(function (t) {
+            var nums = t.solicitudes.map(function (x) { return '<span class="badge ' + (x.estado === 'pendiente' ? 'b-rojo' : x.estado === 'cerrada' ? 'b-gris' : x.estado === 'en_atencion' ? 'b-ama' : '') + '" title="' + esc(x.etiqueta) + '">#' + x.id + '</span>'; }).join(' ');
+            return '<tr><td><b>' + esc(t.trabajador) + '</b></td><td class="num"><b>' + t.total + '</b></td>' + ce(t.pendiente) + ce(t.en_atencion) + ce(t.contactada) + ce(t.cerrada) + '<td>' + nums + '</td></tr>';
+          })) + '<p class="sub" style="margin:8px 0 0">Colores: rojo = pendiente, amarillo = en atención, verde = contactada, gris = cerrada.</p></div>';
+        });
+        setTimeout(function () { var b = $('ate-ok'); if (b) b.addEventListener('click', function () { ateDesde = $('ate-d').value; ateHasta = $('ate-h').value; cargar(); }); }, 0);
       }
       var k = '';
       if (d.ven) k += kpi('Ventas de hoy', d.ven.total, 'ventas completadas');
@@ -644,15 +669,22 @@
       var h = '<h2>Chatbot</h2><p class="sub">Conversaciones del asistente en el chatbot web y el tótem. El asistente usa el catálogo y el stock actualizados del ERP.</p>';
       h += '<div class="grid kpis">' + kpi('Consultas (período)', num(st.chatbot.consultas)) + kpi('Conversaciones', num(st.chatbot.conversaciones)) + (st.derivaciones ? kpi('Solicitudes derivadas', st.derivaciones.total, st.derivaciones.pendientes + ' pendientes') : '') + '</div>';
       h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:12px"><div class="card"><b>Consultas por día</b>' + barras(st.chatbot.serie, 'periodo', 'consultas') + '</div><div class="card"><b>Distribución por canal</b>' + hbarras(st.chatbot.por_canal.map(function (x) { return { canal: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'canal', 'n') + '</div></div>';
+      if (st.chatbot.serie_canal) {
+        h += '<h3>Desglose por canal <span class="badge b-ama">Solo administradores de Lia</span></h3><div class="card">' + tabla(['Canal', '#Consultas', '#Conversaciones', '#Consultas por conversación'], st.chatbot.por_canal.map(function (x) {
+          return '<tr><td>' + esc(CANAL[x.canal] || x.canal) + '</td><td class="num">' + num(x.consultas) + '</td><td class="num">' + num(x.conversaciones) + '</td><td class="num">' + (x.promedio_consultas_por_conversacion || 0) + '</td></tr>';
+        })) + '</div>';
+      }
       if (cfg) {
-        h += '<h3>Configuración del asistente</h3><div class="card"><form class="form2" id="cb-cfg"><label>Nombre del asistente<input id="cb-n" maxlength="60" value="' + esc(cfg.asistente_nombre) + '"></label><label>Color principal<input id="cb-c" maxlength="20" value="' + esc(cfg.asistente_color) + '" placeholder="#5E7A5D"></label>' +
+        h += '<h3>Configuración del asistente</h3><div class="card"><form class="form2" id="cb-cfg"><label>Nombre del asistente<input id="cb-n" maxlength="60" value="' + esc(cfg.asistente_nombre) + '"></label><label>Color del chatbot (botón y encabezado del chat)<span class="row" style="gap:8px;flex-wrap:nowrap"><input type="color" id="cb-cp" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(cfg.asistente_color || '') ? cfg.asistente_color : '#5E7A5D') + '" style="width:56px;padding:2px;height:38px;flex:none"><input id="cb-c" maxlength="20" value="' + esc(cfg.asistente_color) + '" placeholder="#5E7A5D"></span></label>' +
           '<label style="grid-column:1/-1">Mensaje de bienvenida<textarea id="cb-b" rows="2" maxlength="300">' + esc(cfg.asistente_bienvenida) + '</textarea></label><div style="grid-column:1/-1"><div id="cb-m"></div><button class="btn" type="submit">Guardar configuración</button></div></form>' +
-          '<p class="sub" style="margin-top:10px">Para incrustarlo en tu sitio: <code>&lt;script src="/widget.js" data-empresa="' + esc(cfg.codigo_empresa) + '"&gt;&lt;/script&gt;</code></p></div>';
+          '</div>';
       }
       h += '<h3>Conversaciones recientes</h3><div class="card">' + tabla(['Fecha', 'Canal', '#Mensajes', 'Último mensaje', ''], conv.map(function (c) {
         return '<tr><td>' + fecha(c.actualizada) + '</td><td>' + esc(CANAL[c.canal] || c.canal) + '</td><td class="num">' + c.n_mensajes + '</td><td>' + esc((c.ultimo_mensaje || '').slice(0, 90)) + '</td><td class="num"><button class="btn sec mini" data-cv="' + c.id + '">Ver</button></td></tr>';
       }), 'Aún no hay conversaciones.') + '</div>';
       setTimeout(function () {
+        var cp = $('cb-cp'), ct = $('cb-c');
+        if (cp && ct) { cp.addEventListener('input', function () { ct.value = cp.value.toUpperCase(); }); ct.addEventListener('input', function () { if (/^#[0-9a-fA-F]{6}$/.test(ct.value)) cp.value = ct.value; }); }
         var f = $('cb-cfg');
         if (f) f.addEventListener('submit', function (e) {
           e.preventDefault();
@@ -703,6 +735,16 @@
       var h = '<div class="top"><div><h2>Seguimiento de solicitudes</h2><p class="sub">Historial y estado de las solicitudes derivadas desde el chatbot web y el tótem.</p></div>' + (tiene('reportes.exportar') ? '<div class="row">' + botonesExport() + '</div>' : '') + '</div>';
       h += '<div class="grid kpis">' + kpi('Total', st.total) + kpi('Pendientes', st.pendientes, '', st.pendientes > 0) + kpi('Abiertas', st.abiertas) + kpi('Cerradas', st.cerradas) + kpi('Primera atención', st.minutos_primera_atencion == null ? '—' : st.minutos_primera_atencion + ' min', 'promedio') + '</div>';
       h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:12px"><div class="card"><b>Por estado</b>' + hbarras(st.por_estado, 'etiqueta', 'cantidad') + '</div><div class="card"><b>Por canal</b>' + hbarras(st.por_canal.map(function (x) { return { c: CANAL[x.canal] || x.canal, cantidad: x.cantidad }; }), 'c', 'cantidad') + '</div><div class="card"><b>Por trabajador</b>' + hbarras(st.por_trabajador, 'trabajador', 'cantidad') + '</div></div>';
+      if (st.asignacion) {
+        var celdaEst = function (e) { return e ? '<td class="num">' + e + '</td>' : '<td class="num" style="opacity:.4">0</td>'; };
+        h += '<h3>Asignación por trabajador <span class="badge b-ama">Solo administradores de Lia</span></h3><div class="card">' + tabla(['Trabajador', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas', 'N° de solicitudes asignadas'], st.asignacion.map(function (t) {
+          var nums = t.solicitudes.map(function (x) { return '<span class="badge ' + (x.estado === 'pendiente' ? 'b-rojo' : x.estado === 'cerrada' ? 'b-gris' : x.estado === 'en_atencion' ? 'b-ama' : '') + '" title="' + esc(x.etiqueta) + '">#' + x.id + '</span>'; }).join(' ');
+          return '<tr><td><b>' + esc(t.trabajador) + '</b></td><td class="num"><b>' + t.total + '</b></td>' + celdaEst(t.pendiente) + celdaEst(t.en_atencion) + celdaEst(t.contactada) + celdaEst(t.cerrada) + '<td>' + nums + '</td></tr>';
+        })) + '<p class="sub" style="margin:8px 0 0">Colores: rojo = pendiente, amarillo = en atención, verde = contactada, gris = cerrada.</p></div>';
+        h += '<h3>Solicitudes por canal y estado <span class="badge b-ama">Solo administradores de Lia</span></h3><div class="card">' + tabla(['Canal', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas'], st.por_canal_estado.map(function (k) {
+          return '<tr><td>' + esc(CANAL[k.canal] || k.canal) + '</td><td class="num"><b>' + k.total + '</b></td>' + celdaEst(k.pendiente) + celdaEst(k.en_atencion) + celdaEst(k.contactada) + celdaEst(k.cerrada) + '</tr>';
+        })) + '</div>';
+      }
       h += '<h3>Solicitudes</h3><div class="card"><div class="filtros" id="der-f"><label>Estado<select data-f="estado">' + opciones([['abiertas', 'Abiertas'], ['pendiente', 'Pendientes'], ['en_atencion', 'En atención'], ['contactada', 'Contactadas'], ['cerrada', 'Cerradas']], derFiltros.estado, 'Todas') + '</select></label>' +
         '<label>Canal<select data-f="canal">' + opciones([['web', 'Chatbot web'], ['totem', 'Tótem']], derFiltros.canal, 'Todos') + '</select></label>' +
         '<label>Asignado a<select data-f="asignado_id">' + opciones(asig.map(function (a) { return [a.id, a.nombre || a.usuario]; }), derFiltros.asignado_id, 'Todos') + '</select></label>' +
@@ -824,10 +866,25 @@
       if (r.chatbot) {
         h += '<h3>Chatbot</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">' + bloque('Consultas por período (' + num(r.chatbot.consultas) + ')', 'chatbot_consultas', barras(r.chatbot.serie, 'periodo', 'consultas')) +
           bloque('Por canal', 'chatbot_canales', hbarras(r.chatbot.por_canal.map(function (x) { return { c: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'c', 'n')) + '</div>';
+        if (r.chatbot.serie_canal) {
+          h += bloque('Desglose por canal: consultas y conversaciones (solo administradores de Lia)', 'chatbot_canales', tabla(['Canal', '#Consultas', '#Conversaciones', '#Consultas por conversación'], r.chatbot.por_canal.map(function (x) {
+            return '<tr><td>' + esc(CANAL[x.canal] || x.canal) + '</td><td class="num">' + num(x.consultas) + '</td><td class="num">' + num(x.conversaciones) + '</td><td class="num">' + (x.promedio_consultas_por_conversacion || 0) + '</td></tr>';
+          }))) + bloque('Detalle por período y canal', 'chatbot_canal_periodo', tabla(['Período', 'Canal', '#Consultas', '#Conversaciones'], r.chatbot.serie_canal.map(function (x) {
+            return '<tr><td>' + esc(x.periodo) + '</td><td>' + esc(CANAL[x.canal] || x.canal) + '</td><td class="num">' + num(x.consultas) + '</td><td class="num">' + num(x.conversaciones) + '</td></tr>';
+          })));
+        }
       }
       if (r.derivaciones) {
         h += '<h3>Solicitudes derivadas</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">' + bloque('Por estado (total ' + r.derivaciones.total + ')', 'derivaciones_estado', hbarras(r.derivaciones.por_estado, 'etiqueta', 'cantidad')) +
           bloque('Por canal', 'derivaciones_canal', hbarras(r.derivaciones.por_canal.map(function (x) { return { c: CANAL[x.canal] || x.canal, cantidad: x.solicitudes != null ? x.solicitudes : x.cantidad }; }), 'c', 'cantidad')) + '</div>';
+      }
+      if (r.derivaciones && r.derivaciones.por_trabajador_estado) {
+        var ce = function (n) { return '<td class="num">' + n + '</td>'; };
+        h += bloque('Solicitudes por trabajador y estado (solo administradores de Lia)', 'derivaciones_trabajador', tabla(['Trabajador', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas'], r.derivaciones.por_trabajador_estado.map(function (x) {
+          return '<tr><td>' + esc(x.trabajador) + '</td>' + ce(x.total) + ce(x.pendiente) + ce(x.en_atencion) + ce(x.contactada) + ce(x.cerrada) + '</tr>';
+        }))) + bloque('Solicitudes por canal y estado (solo administradores de Lia)', 'derivaciones_canal_estado', tabla(['Canal', '#Total', '#Pendientes', '#En atención', '#Contactadas', '#Cerradas'], r.derivaciones.por_canal_estado.map(function (x) {
+          return '<tr><td>' + esc(CANAL[x.canal] || x.canal) + '</td>' + ce(x.total) + ce(x.pendiente) + ce(x.en_atencion) + ce(x.contactada) + ce(x.cerrada) + '</tr>';
+        })));
       }
       $('rep-out').innerHTML = h;
       Array.prototype.forEach.call($('rep-out').querySelectorAll('[data-tb]'), function (grp) {
@@ -902,7 +959,7 @@
         var mapa = {}; lista.forEach(function (u) { mapa[u.id] = u; });
         var se = $('us-emp'); if (se) se.addEventListener('change', function () { usrEmpresa = this.value; cargar(); });
         $('us-nuevo').addEventListener('click', function () {
-          var campos = [{ n: 'usuario', l: 'Nombre de usuario', req: 1, max: 40, ayuda: '3 a 40 caracteres: letras, números, punto, guion o @.' }, { n: 'nombre', l: 'Nombre completo', max: 100 },
+          var campos = [{ n: 'usuario', l: 'ID de trabajador', req: 1, max: 30, ayuda: 'Ej.: tomas. Para entrar usará «código-de-empresa.ID» (ej.: pits.tomas), así no se mezcla con los administradores de Lia. Letras, números, punto, guion o @.' }, { n: 'nombre', l: 'Nombre completo', max: 100 },
             { n: 'rol', l: 'Rol', t: 'select', req: 1, op: meta.roles.map(function (x) { return [x.id, x.etiqueta]; }), v: 'vendedor' }];
           if (admin) campos.push({ n: 'empresa_id', l: 'Empresa', t: 'select', op: meta.empresas.map(function (e) { return [e.id, e.nombre]; }), vacio: 'Selecciona…', v: usrEmpresa });
           formulario('Nuevo usuario', campos, 'Crear usuario', function (d, m) {
@@ -999,7 +1056,7 @@
     $('quien').innerHTML = 'Sesión: <b>' + esc(ctx.usuario.nombre || ctx.usuario.usuario) + '</b> · ' + esc(ctx.usuario.rol_etiqueta);
     var h = '';
     if (admin && ctx.empresas) h += '<label style="font-size:12px">Empresa que estás viendo<select id="sel-emp">' + opciones(ctx.empresas.map(function (e) { return [e.id, e.nombre + (e.activa ? '' : ' (desactivada)')]; }), empAdmin || ctx.empresa.id) + '</select></label>';
-    h += '<button class="btn sec" id="b-clave">Cambiar contraseña</button><button class="btn sec" id="b-salir">Cerrar sesión</button>';
+    $('sesion-box').innerHTML = '<div class="quien-s">' + esc(ctx.usuario.nombre || ctx.usuario.usuario) + '</div><button id="b-clave" type="button">Cambiar contraseña</button><button id="b-salir" type="button">Cerrar sesión</button>';
     $('acciones').innerHTML = h;
     var s = $('sel-emp'); if (s) s.addEventListener('change', function () { empAdmin = this.value; recargarContexto(); });
     $('b-clave').addEventListener('click', formClave);

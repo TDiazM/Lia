@@ -69,6 +69,7 @@
   .userbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
   .userbar .quien{font-size:13px;color:rgba(40,54,39,.75)}
   .userbar .quien b{color:var(--forest-950)}
+  .btn.grande{font-size:14px;padding:9px 18px;border-radius:12px}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .chip{border:1px solid var(--mint-200);background:#fff;color:var(--forest-900);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;cursor:pointer;transition:background .2s}
   .chip:hover{background:var(--mint-100)}
@@ -143,7 +144,7 @@
   function barraUsuario() {
     var el = document.getElementById('userbar');
     el.innerHTML = '<span class="quien">Sesión: <b>' + esc(yo.usuario) + '</b> · ' + (yo.rol === 'admin' ? 'Administrador' : 'Cliente') + '</span>' +
-      '<span class="row"><a class="btn sec" href="/panel">Panel de gestión</a><button class="btn sec" id="b-clave" type="button">Cambiar contraseña</button><button class="btn sec" id="b-salir" type="button">Cerrar sesión</button></span>';
+      '<span class="row"><a class="btn sec grande" href="/panel">Panel de gestión</a><button class="btn sec" id="b-clave" type="button">Cambiar contraseña</button><button class="btn sec" id="b-salir" type="button">Cerrar sesión</button></span>';
     document.getElementById('b-salir').addEventListener('click', function () {
       enviarJSON('/api/auth/logout').then(function () { location.href = '/login'; }, function () { location.href = '/login'; });
     });
@@ -193,7 +194,7 @@
   var API = '/api/cliente/';
   var ROLES_PERMITIDOS = ['cliente', 'admin'];
   var AUTO = ['resumen', 'cotizaciones', 'pedidos'];
-  var TABS = [['resumen', 'Resumen'], ['pedidos', 'Pedidos'], ['cotizaciones', 'Cotizaciones'], ['conversaciones', 'Conversaciones'], ['catalogo', 'Catálogo']];
+  var TABS = [['resumen', 'Resumen'], ['pedidos', 'Pedidos'], ['cotizaciones', 'Cotizaciones'], ['conversaciones', 'Conversaciones']];
   var vistas = {
     resumen: function () {
       return pedir('resumen').then(function (s) {

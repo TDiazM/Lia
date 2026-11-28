@@ -5,8 +5,9 @@ Cómo se decide qué puede hacer un usuario:
   permisos efectivos = (permisos de su rol + extras - quitados) ∩ (lo que permiten los módulos habilitados a su empresa)
 
 Roles:
-  admin     Administrador general de la plataforma (quien ofrece el servicio). No pertenece a una empresa;
-            puede entrar a cualquiera para dar soporte (los módulos de esa empresa siguen limitando lo que ve).
+  admin     Administrador general de la plataforma (quien ofrece el servicio). No pertenece a una empresa y NO entra a
+            la operación interna de ninguna (catálogo, inventario, ventas, caja, trabajadores, conversaciones): gestiona
+            clientes, servicios contratados, cuentas de administrador de empresa y estadísticas generales de uso.
   cliente   Administrador de una empresa cliente (nombre histórico del rol; se mantiene por compatibilidad).
   vendedor  Personal de ventas de una empresa.
   atencion  Personal de atención (recibe las solicitudes derivadas desde el chatbot).
@@ -59,7 +60,7 @@ ROLES = {
 ROLES_EMPRESA = ("cliente", "vendedor", "atencion")
 
 ROL_PERMISOS = {
-    "admin": set(PERMISOS) | set(PERMISOS_PLATAFORMA),
+    "admin": set(PERMISOS_PLATAFORMA) | {"usuarios.gestionar"},       # sin permisos operativos de empresa: privacidad de los clientes
     "cliente": set(PERMISOS),
     "vendedor": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "caja.ver", "caja.operar"},
     "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "derivaciones.ver", "derivaciones.gestionar"},

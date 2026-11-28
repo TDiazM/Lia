@@ -69,6 +69,7 @@
   .userbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
   .userbar .quien{font-size:13px;color:rgba(40,54,39,.75)}
   .userbar .quien b{color:var(--forest-950)}
+  .btn.grande{font-size:14px;padding:9px 18px;border-radius:12px}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .chip{border:1px solid var(--mint-200);background:#fff;color:var(--forest-900);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;cursor:pointer;transition:background .2s}
   .chip:hover{background:var(--mint-100)}
@@ -143,7 +144,7 @@
   function barraUsuario() {
     var el = document.getElementById('userbar');
     el.innerHTML = '<span class="quien">Sesión: <b>' + esc(yo.usuario) + '</b> · ' + (yo.rol === 'admin' ? 'Administrador' : 'Cliente') + '</span>' +
-      '<span class="row"><a class="btn sec" href="/panel">Panel de gestión</a><button class="btn sec" id="b-clave" type="button">Cambiar contraseña</button><button class="btn sec" id="b-salir" type="button">Cerrar sesión</button></span>';
+      '<span class="row"><a class="btn sec grande" href="/panel">Panel de gestión</a><button class="btn sec" id="b-clave" type="button">Cambiar contraseña</button><button class="btn sec" id="b-salir" type="button">Cerrar sesión</button></span>';
     document.getElementById('b-salir').addEventListener('click', function () {
       enviarJSON('/api/auth/logout').then(function () { location.href = '/login'; }, function () { location.href = '/login'; });
     });
@@ -245,10 +246,10 @@
       });
     },
     proximos: function () {
-      var listos = [['Gestión de clientes', 'Cuentas empresariales aisladas, con módulos asignables.', 'clientes'], ['Reportes avanzados', 'Informes por período, producto, canal y vendedor, con exportación a Excel, CSV y PDF.', 'reportes'], ['Usuarios desde el panel', 'Crear, editar, activar y asignar permisos sin usar la terminal.', 'usuarios'], ['Seguimiento de solicitudes', 'Solicitudes derivadas a personal, con estados, asignación e historial.', 'seguimiento']];
+      var listos = [['Gestión de clientes', 'Cuentas empresariales aisladas, con servicios asignables y activación o desactivación.', 'clientes'], ['Cuentas de administración', 'Administradores de Lia y administrador de cada empresa. Los trabajadores los gestiona cada empresa.', 'usuarios'], ['Atención por empresa', 'Cifras de uso del chatbot y de las solicitudes por canal, estado y trabajador, sin acceder al contenido.', 'inicio']];
       var pend = [['WhatsApp', 'Atención automática por WhatsApp (API Webhook). Aún no está implementado.']];
       return Promise.resolve('<div class="grid canales">' +
-        listos.map(function (m) { return '<div class="card"><div class="row" style="justify-content:space-between"><b>' + m[0] + '</b><span class="badge b-ok">Operativo</span></div><p style="font-size:13px;margin:8px 0">' + m[1] + '</p><a class="btn sec" href="/panel#' + m[2] + '">Abrir en el panel de gestión</a></div>'; }).join('') +
+        listos.map(function (m) { return '<div class="card"><div class="row" style="justify-content:space-between"><b>' + m[0] + '</b><span class="badge b-ok">Operativo</span></div><p style="font-size:13px;margin:8px 0">' + m[1] + '</p><a class="btn sec" href="/panel#' + m[2] + '">Abrir en el panel de plataforma</a></div>'; }).join('') +
         pend.map(function (m) { return '<div class="card prox"><div class="row" style="justify-content:space-between"><b>' + m[0] + '</b><span class="badge b-dev">En desarrollo</span></div><p style="font-size:13px;margin:8px 0 0">' + m[1] + '</p></div>'; }).join('') + '</div>');
     }
   };

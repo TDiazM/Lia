@@ -64,15 +64,17 @@ def _contexto(request: Request, permiso: str = None, mutar: bool = False, plataf
     if u["debe_cambiar_clave"]:
         raise HTTPException(status_code=403, detail="Debes cambiar tu contraseña temporal antes de continuar.")
     if u["rol"] == "admin":
-        v = request.query_params.get("empresa", "")
-        emp_id = int(v) if v.isdigit() else 1
+        # El administrador general no opera dentro de ninguna empresa: no hay empresa en su contexto, así que
+        # cualquier ruta operativa (catálogo, ventas, caja...) le responde 403 aunque pase ?empresa=N.
+        emp_id = 0
+        emp = {"id": 0, "codigo": "", "nombre": "Plataforma Lia", "activa": True, "modulos": []}
     else:
         emp_id = u.get("empresa_id")
         if not emp_id:
             raise HTTPException(status_code=403, detail="Tu usuario no pertenece a ninguna empresa.")
-    emp = empresas.obtener(emp_id)
-    if emp is None:
-        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        emp = empresas.obtener(emp_id)
+        if emp is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
     perms = permisos.efectivos(u, emp["modulos"])
     if permiso and permiso not in perms:
         raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para esta operación (o el módulo no está habilitado).")
@@ -113,8 +115,6 @@ def registrar(app):
             "permisos": sorted(c.perms),
             "secciones": permisos.secciones_visibles(c.perms, c.modulos),
         }
-        if u["rol"] == "admin":
-            r["empresas"] = [{"id": e["id"], "nombre": e["nombre"], "activa": e["activa"]} for e in empresas.listar()]
         return r
 
     # ================================================================ catálogo
@@ -315,7 +315,7 @@ def registrar(app):
     def chatbot_estadisticas(request: Request):
         c = _contexto(request, "chatbot.ver")
         secciones = {"chatbot"} | ({"derivaciones"} if "derivaciones.ver" in c.perms else set())
-        return reportes.generar([c.emp], _q(request), secciones)
+        return reportes.generar([c.emp], _q(request), secciones, detallado="plataforma.ver" in c.perms)
 
     @app.get(P + "/chatbot/config")
     @api
@@ -344,7 +344,7 @@ def registrar(app):
     def deriv_estadisticas(request: Request):
         c = _contexto(request, "derivaciones.ver")
         q = _q(request)
-        return derivaciones.estadisticas(c.emp, q.get("desde"), q.get("hasta"))
+        return derivaciones.estadisticas(c.emp, q.get("desde"), q.get("hasta"), detallado="plataforma.ver" in c.perms)
 
     @app.get(P + "/derivaciones/asignables")
     @api
@@ -391,7 +391,7 @@ def registrar(app):
     def reportes_ver(request: Request):
         c = _contexto(request, "reportes.ver")
         ids, perms = _empresas_reporte(c, request)
-        return reportes.generar(ids, _q(request), _secciones_reporte(perms))
+        return reportes.generar(ids, _q(request), _secciones_reporte(perms), detallado="plataforma.ver" in perms)
 
     @app.get(P + "/reportes/exportar")
     @api
@@ -422,7 +422,7 @@ def registrar(app):
                       "Asignado a": d["asignado_nombre"], "Contacto": d["contacto_nombre"], "Teléfono": d["contacto_telefono"], "Correo": d["contacto_correo"]}
                      for d in derivaciones.listar(c.emp, {**q, "por_pagina": 200, "pagina": 1})["items"]]
             return _archivo(reportes.exportar_tabla("solicitudes", "Solicitudes derivadas a personal", filas, formato, sub))
-        todas = reportes.tablas(reportes.generar(ids, q, _secciones_reporte(perms)))
+        todas = reportes.tablas(reportes.generar(ids, q, _secciones_reporte(perms), detallado="plataforma.ver" in perms))
         if tabla not in todas:
             raise HTTPException(status_code=404, detail="Esa tabla no existe o no tienes permiso para verla.")
         titulo, filas = todas[tabla]
@@ -479,12 +479,18 @@ def registrar(app):
         _contexto(request, "plataforma.ver")
         return {"empresas": empresas.supervision()}
 
+    @app.get(P + "/plataforma/atencion")
+    @api
+    def plataforma_atencion(request: Request):
+        _contexto(request, "plataforma.ver")
+        return {"empresas": empresas.atencion_por_empresa(_q(request))}
+
     @app.get(P + "/actividad")
     @api
     def actividad(request: Request):
         c = _contexto(request)
         if "plataforma.ver" in c.perms:
-            return empresas.actividad(_q(request))
+            return empresas.actividad(_q(request), solo_plataforma=True)       # solo acciones de la plataforma, no la operación de las empresas
         if "usuarios.gestionar" in c.perms:
             return empresas.actividad(_q(request), empresa_id=c.emp)         # un administrador de empresa solo ve la actividad de la suya
         raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para ver la actividad.")

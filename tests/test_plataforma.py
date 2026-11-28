@@ -121,8 +121,12 @@ class TestEmpresas(PlataformaBase):
 
     def test_estadisticas_y_actividad(self):
         s = empresas.estadisticas_plataforma()
-        self.assertEqual((s["empresas"]["total"], s["usuarios"]["total"]), (1, 4))
+        self.assertEqual((s["empresas"]["total"], s["usuarios"]["total"]), (1, 2))      # solo cuentas de administración
         self.assertEqual(len(empresas.supervision()), 1)
+        for clave in ("ventas", "productos", "conversaciones", "derivaciones"):        # la operación de las empresas no se expone
+            self.assertNotIn(clave, s)
+        for clave in ("ultima_venta", "caja_abierta", "derivaciones_pendientes", "ultimo_movimiento_stock"):
+            self.assertNotIn(clave, empresas.supervision()[0])
         empresas.fijar_modulos(self.admin, 1, ["erp"])
         a = empresas.actividad({"accion": "empresa."})
         self.assertEqual(a["items"][0]["accion"], "empresa.modulos")
@@ -140,13 +144,30 @@ class TestUsuarios(PlataformaBase):
             with self.assertRaises(ErrorNegocio) as cm:
                 fn()
             self.assertEqual(cm.exception.status, 404)
-        self.assertEqual(len(usuarios_srv.listar(self.admin)), 5)
+        self.assertEqual(sorted(u["usuario"] for u in usuarios_srv.listar(self.admin)), ["dueno", "otra_adm", "root"])     # solo admins y administradores de empresa
         self.assertEqual(len(usuarios_srv.listar(self.admin, otra)), 1)
+        vico = auth._con().execute("SELECT id FROM usuarios WHERE usuario='vico'").fetchone()["id"]            # un trabajador: Lia no lo ve ni lo toca
+        for fn in (lambda: usuarios_srv.editar(self.admin, vico, {"nombre": "x"}), lambda: usuarios_srv.restablecer_clave(self.admin, vico)):
+            with self.assertRaises(ErrorNegocio) as cm:
+                fn()
+            self.assertEqual(cm.exception.status, 404)
+        with self.assertRaises(ErrorNegocio) as cm:
+            usuarios_srv.crear(self.admin, {"usuario": "nuevo", "rol": "vendedor", "empresa_id": 1})
+        self.assertEqual(cm.exception.status, 403)
+
+    def test_id_de_trabajador_no_choca_con_admin_de_lia(self):
+        auth.crear_usuario("tomas", "ClaveSegura#123", rol="admin") if hasattr(auth, "crear_usuario") else None
+        r = usuarios_srv.crear(self.dueno, {"usuario": "tomas", "rol": "vendedor", "nombre": "Tomás"})
+        self.assertEqual(r["usuario"]["usuario"], "pits.tomas")
+        with self.assertRaises(ErrorNegocio) as cm:                                 # repetido dentro de la misma empresa
+            usuarios_srv.crear(self.dueno, {"usuario": "pits.tomas", "rol": "vendedor"})
+        self.assertEqual(cm.exception.status, 409)
 
     def test_crear_usuario_con_clave_temporal(self):
         r = usuarios_srv.crear(self.dueno, {"usuario": "nuevo.vendedor", "rol": "vendedor", "nombre": "Nuevo", "empresa_id": 999})
         self.assertEqual((r["usuario"]["empresa_id"], r["usuario"]["debe_cambiar_clave"]), (1, True))   # ignora la empresa pedida: usa la suya
-        self.assertIsNotNone(auth._verificar("nuevo.vendedor", r["clave_temporal"]))
+        self.assertEqual(r["usuario"]["usuario"], "pits.nuevo.vendedor")          # el acceso lleva el código de la empresa
+        self.assertIsNotNone(auth._verificar("pits.nuevo.vendedor", r["clave_temporal"]))
         with self.assertRaises(ErrorNegocio) as cm:
             usuarios_srv.crear(self.dueno, {"usuario": "quiere.admin", "rol": "admin"})
         self.assertEqual(cm.exception.status, 403)

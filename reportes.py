@@ -38,7 +38,7 @@ def _en(ids: list):
     return "(" + ",".join("?" * len(ids)) + ")", list(ids)
 
 
-def generar(empresa_ids: list, filtros: dict, secciones) -> dict:
+def generar(empresa_ids: list, filtros: dict, secciones, detallado: bool = False) -> dict:
     """Calcula los reportes. 'empresa_ids' es la lista de empresas a incluir (una, salvo el administrador general que puede ver todas)."""
     if not empresa_ids:
         raise ErrorNegocio("Selecciona una empresa.")
@@ -56,7 +56,7 @@ def generar(empresa_ids: list, filtros: dict, secciones) -> dict:
     if canal and canal not in derivaciones.CANALES:
         raise ErrorNegocio("Canal no válido.")
     ctx = {"ids": list(empresa_ids), "desde": desde, "hasta": hasta, "gran": gran, "metodo": metodo, "producto_id": producto_id,
-           "vendedor_id": vendedor_id, "categoria": categoria, "canal": canal}
+           "vendedor_id": vendedor_id, "categoria": categoria, "canal": canal, "detallado": bool(detallado)}
     salida = {"periodo": {"desde": desde, "hasta": hasta, "granularidad": gran}, "empresas": list(empresa_ids), "moneda": "CLP"}
     with lectura() as c:
         for s in SECCIONES:
@@ -180,7 +180,13 @@ def _chatbot(c, x) -> dict:
     clave = GRANULARIDADES[x["gran"]].format(c="m.creado")
     serie = filas_a_dicts(c.execute(f"SELECT {clave} periodo, COUNT(*) consultas, COUNT(DISTINCT cv.id) conversaciones FROM mensajes m JOIN conversaciones cv ON cv.id=m.conversacion_id WHERE {donde} GROUP BY 1 ORDER BY 1", params))
     por_canal = filas_a_dicts(c.execute(f"SELECT cv.canal canal, COUNT(*) consultas, COUNT(DISTINCT cv.id) conversaciones FROM mensajes m JOIN conversaciones cv ON cv.id=m.conversacion_id WHERE {donde} GROUP BY 1 ORDER BY 2 DESC", params))
-    return {"consultas": sum(f["consultas"] for f in serie), "conversaciones": sum(f["conversaciones"] for f in por_canal), "serie": serie, "por_canal": por_canal}
+    r = {"consultas": sum(f["consultas"] for f in serie), "conversaciones": sum(f["conversaciones"] for f in por_canal), "serie": serie, "por_canal": por_canal}
+    if x.get("detallado"):      # desglose extra solo para los administradores de la plataforma
+        for f in por_canal:
+            f["promedio_consultas_por_conversacion"] = round(f["consultas"] / f["conversaciones"], 1) if f["conversaciones"] else 0
+        r["serie_canal"] = filas_a_dicts(c.execute(
+            f"SELECT {clave} periodo, cv.canal canal, COUNT(*) consultas, COUNT(DISTINCT cv.id) conversaciones FROM mensajes m JOIN conversaciones cv ON cv.id=m.conversacion_id WHERE {donde} GROUP BY 1, 2 ORDER BY 1, 2", params))
+    return r
 
 
 # ---------------------------------------------------------------- derivaciones
@@ -195,11 +201,25 @@ def _derivaciones(c, x) -> dict:
     por_canal = filas_a_dicts(c.execute(f"SELECT d.canal canal, COUNT(*) solicitudes FROM derivaciones d WHERE {donde} GROUP BY 1 ORDER BY 2 DESC", params))
     clave = GRANULARIDADES[x["gran"]].format(c="d.creada")
     serie = filas_a_dicts(c.execute(f"SELECT {clave} periodo, COUNT(*) solicitudes FROM derivaciones d WHERE {donde} GROUP BY 1 ORDER BY 1", params))
-    return {
+    r = {
         "total": sum(por_estado.values()), "pendientes": por_estado.get("pendiente", 0), "cerradas": por_estado.get("cerrada", 0),
         "por_estado": [{"estado": e, "etiqueta": derivaciones.ETIQUETA_ESTADO[e], "cantidad": por_estado.get(e, 0)} for e in derivaciones.ESTADOS],
         "por_canal": por_canal, "serie": serie,
     }
+    if x.get("detallado"):
+        r["por_canal_estado"] = _matriz(c, donde, params, "d.canal", "canal")
+        r["por_trabajador_estado"] = _matriz(c, donde, params, "COALESCE(NULLIF(d.asignado_nombre,''), 'Sin asignar')", "trabajador")
+    return r
+
+
+def _matriz(c, donde, params, expresion, nombre) -> list:
+    """Cantidad de solicitudes por (canal o trabajador) y estado."""
+    filas = {}
+    for k, estado, n in c.execute(f"SELECT {expresion}, d.estado, COUNT(*) FROM derivaciones d WHERE {donde} GROUP BY 1, 2", params):
+        f = filas.setdefault(k, {nombre: k, "total": 0, **{e: 0 for e in derivaciones.ESTADOS}})
+        f[estado] = n
+        f["total"] += n
+    return sorted(filas.values(), key=lambda f: -f["total"])
 
 
 # ================================================================ tablas planas y exportación
@@ -227,10 +247,16 @@ def tablas(r: dict) -> dict:
     if ch:
         t["chatbot_consultas"] = ("Consultas al chatbot por período", [{"Período": f["periodo"], "Consultas": f["consultas"], "Conversaciones": f["conversaciones"]} for f in ch["serie"]])
         t["chatbot_canales"] = ("Consultas por canal", [{"Canal": f["canal"], "Consultas": f["consultas"], "Conversaciones": f["conversaciones"]} for f in ch["por_canal"]])
+        if "serie_canal" in ch:
+            t["chatbot_canal_periodo"] = ("Consultas y conversaciones por canal y período", [{"Período": f["periodo"], "Canal": f["canal"], "Consultas": f["consultas"], "Conversaciones": f["conversaciones"]} for f in ch["serie_canal"]])
     de = r.get("derivaciones")
     if de:
         t["derivaciones_estado"] = ("Solicitudes derivadas por estado", [{"Estado": f["etiqueta"], "Solicitudes": f["cantidad"]} for f in de["por_estado"]])
         t["derivaciones_canal"] = ("Solicitudes derivadas por canal", [{"Canal": f["canal"], "Solicitudes": f["solicitudes"]} for f in de["por_canal"]])
+        if "por_trabajador_estado" in de:
+            et = derivaciones.ETIQUETA_ESTADO
+            t["derivaciones_trabajador"] = ("Solicitudes por trabajador asignado y estado", [{"Trabajador": f["trabajador"], "Total": f["total"], **{et[e]: f[e] for e in derivaciones.ESTADOS}} for f in de["por_trabajador_estado"]])
+            t["derivaciones_canal_estado"] = ("Solicitudes por canal y estado", [{"Canal": f["canal"], "Total": f["total"], **{et[e]: f[e] for e in derivaciones.ESTADOS}} for f in de["por_canal_estado"]])
     return t
 
 
