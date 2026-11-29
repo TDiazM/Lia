@@ -19,6 +19,7 @@ import re
 import sqlite3
 
 import base
+import db
 
 VERSION = 1
 MODULOS_INICIALES = ("erp", "chatbot", "flujo", "ventas")
@@ -51,10 +52,10 @@ CREATE TABLE IF NOT EXISTS erp_productos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     empresa_id INTEGER NOT NULL REFERENCES empresas(id),
     codigo TEXT NOT NULL COLLATE NOCASE,
-    nombre TEXT NOT NULL,
+    nombre TEXT NOT NULL COLLATE NOCASE,
     descripcion TEXT NOT NULL DEFAULT '',
-    categoria TEXT NOT NULL DEFAULT '',
-    marca TEXT NOT NULL DEFAULT '',
+    categoria TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+    marca TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
     compatibilidad TEXT NOT NULL DEFAULT '',
     precio INTEGER NOT NULL DEFAULT 0 CHECK (precio >= 0),
     ubicacion TEXT NOT NULL DEFAULT '',
@@ -215,11 +216,11 @@ CONFIG_EMPRESA_POR_DEFECTO = {
 
 
 def _columnas(c, tabla: str) -> set:
-    return {f["name"] for f in c.execute(f'PRAGMA table_info("{tabla}")').fetchall()}
+    return db.columnas_de(c, tabla)
 
 
 def _existe_tabla(c, tabla: str) -> bool:
-    return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabla,)).fetchone() is not None
+    return db.existe_tabla(c, tabla)
 
 
 def _agregar_columna(c, tabla: str, columna: str, definicion: str):
@@ -271,7 +272,7 @@ def _importar_catalogo_base(c, empresa_id: int) -> int:
     """Copia, una sola vez, el catálogo de data/pits.db al catálogo ERP de la empresa. No toca pits.db."""
     if c.execute("SELECT COUNT(*) FROM erp_productos WHERE empresa_id=?", (empresa_id,)).fetchone()[0]:
         return 0
-    if not os.path.exists(base.PITS_DB_PATH):
+    if db.es_postgres() or not os.path.exists(base.PITS_DB_PATH):   # en PostgreSQL el catálogo llega con migrar_a_postgres.py
         return 0
     origen = sqlite3.connect(base.PITS_DB_PATH)
     try:
@@ -308,13 +309,17 @@ def _config_json_inicial() -> str:
 
 def migrar():
     """Aplica todas las migraciones pendientes. Idempotente."""
-    c = sqlite3.connect(base.DB_PATH, timeout=30, isolation_level=None)
-    c.row_factory = sqlite3.Row
+    c = db.conectar(base.DB_PATH, timeout=30, isolation_level=None)
     try:
-        c.execute("BEGIN IMMEDIATE")
+        db.iniciar_escritura(c)
         try:
             for sentencia in [s for s in DDL.split(";\n") if s.strip()]:
                 c.execute(sentencia)
+            if db.es_postgres():
+                # La tabla de usuarios se crea antes que la de empresas: aquí se une con su empresa (una sola vez).
+                c.execute("DO $$ BEGIN ALTER TABLE usuarios ADD CONSTRAINT usuarios_empresa_fk "
+                          "FOREIGN KEY (empresa_id) REFERENCES empresas(id); "
+                          "EXCEPTION WHEN duplicate_object THEN NULL; END $$")
 
             _migrar_usuarios(c)
             for tabla in ("conversaciones", "cotizaciones", "pedidos"):
@@ -332,6 +337,8 @@ def migrar():
                     "INSERT INTO empresas (id, codigo, nombre, activa, config_json, creada, actualizada) VALUES (1,'pits',?,1,?,?,?)",
                     (nombre, _config_json_inicial(), ahora, ahora),
                 )
+                if db.es_postgres():     # la empresa 1 se creó con id explícito: el contador sigue desde ahí
+                    c.execute("SELECT setval(pg_get_serial_sequence('empresas','id'), (SELECT MAX(id) FROM empresas))")
                 for m in MODULOS_INICIALES:
                     c.execute("INSERT INTO empresa_modulos (empresa_id, modulo, activo, actualizado) VALUES (1,?,1,?)", (m, ahora))
             # Los usuarios no-admin que quedaran sin empresa (por ejemplo creados a mano) se asocian a la empresa 1
@@ -341,9 +348,9 @@ def migrar():
 
             c.execute("DELETE FROM schema_version")
             c.execute("INSERT INTO schema_version (version, aplicada) VALUES (?,?)", (VERSION, ahora))
-            c.execute("COMMIT")
+            db.terminar(c, True)
         except BaseException:
-            c.execute("ROLLBACK")
+            db.terminar(c, False)
             raise
     finally:
         c.close()

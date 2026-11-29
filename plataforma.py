@@ -1,5 +1,5 @@
 """
-Plataforma PITS: registro persistente (SQLite) y API del panel de administración.
+Plataforma PITS: registro persistente (PostgreSQL) y API del panel de administración.
 
 Guarda lo que antes se perdía: conversaciones y cotizaciones del chatbot web y los pedidos del tótem.
 Usa su propia base, data/plataforma.db (se crea sola), separada del catálogo data/pits.db.
@@ -22,7 +22,6 @@ import json
 import os
 import re
 import smtplib
-import sqlite3
 import threading
 import time
 from email.message import EmailMessage
@@ -31,6 +30,7 @@ from datetime import datetime, timedelta
 from typing import List
 
 import auth
+import db
 import migraciones
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
@@ -49,10 +49,7 @@ def _ahora() -> str:
 
 
 def _con():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
-    con.row_factory = sqlite3.Row
-    return con
+    return db.conectar(DB_PATH, timeout=10)
 
 
 def iniciar():
@@ -111,11 +108,15 @@ def iniciar():
             """
         )
         # El primer pedido será el #104: se fija el contador solo si aún no existe
-        con.execute(
-            "INSERT INTO sqlite_sequence(name, seq) "
-            "SELECT 'pedidos', ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'pedidos')",
-            (NUMERO_PEDIDO_INICIAL - 1,),
-        )
+        if db.es_postgres():
+            if not con.execute("SELECT 1 FROM pedidos LIMIT 1").fetchone():
+                con.execute("SELECT setval(pg_get_serial_sequence('pedidos','numero'), ?, true)", (NUMERO_PEDIDO_INICIAL - 1,))
+        else:
+            con.execute(
+                "INSERT INTO sqlite_sequence(name, seq) "
+                "SELECT 'pedidos', ? WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'pedidos')",
+                (NUMERO_PEDIDO_INICIAL - 1,),
+            )
     # Multi-cliente, catálogo/inventario/ventas/caja, derivaciones y auditoría (ver migraciones.py). No borra datos.
     migraciones.migrar()
 
@@ -308,7 +309,7 @@ def crear_pedido(data: PedidoEntrada, empresa_id: int = 1) -> dict:
 def listar_pedidos_activos(limite: int = 50, empresa_id: int = 1) -> list:
     with closing(_con()) as con:
         filas = con.execute(
-            "SELECT * FROM (SELECT * FROM pedidos WHERE archivado = 0 AND empresa_id = ? ORDER BY numero DESC LIMIT ?) ORDER BY numero",
+            "SELECT * FROM (SELECT * FROM pedidos WHERE archivado = 0 AND empresa_id = ? ORDER BY numero DESC LIMIT ?) AS recientes ORDER BY numero",
             (empresa_id, limite),
         ).fetchall()
     return [_pedido_dict(f) for f in filas]

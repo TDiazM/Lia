@@ -14,12 +14,20 @@ import io
 from datetime import datetime, timedelta
 
 import base
+import db
 import derivaciones
 import erp
 from base import ErrorNegocio, entero, fila_a_dict, filas_a_dicts, lectura
 
 SECCIONES = ("ventas", "caja", "inventario", "chatbot", "derivaciones")
-GRANULARIDADES = {"dia": "substr({c},1,10)", "semana": "strftime('%Y-S%W', {c})", "mes": "substr({c},1,7)"}
+GRANULARIDADES = {"dia": "substr({c},1,10)", "semana": None, "mes": "substr({c},1,7)"}
+
+
+def _clave_gran(gran: str, columna: str) -> str:
+    """Expresión SQL que agrupa por día, semana o mes (la semana depende del motor de base de datos)."""
+    if gran == "semana":
+        return db.sql_semana(columna)
+    return GRANULARIDADES[gran].format(c=columna)
 COLUMNAS_CLP = ("$", "precio", "total", "monto", "valor", "saldo", "ingreso", "egreso", "diferencia", "subtotal", "descuento", "ticket")
 MAX_FILAS_EXPORTAR = 20000
 
@@ -89,7 +97,7 @@ def _ventas(c, x) -> dict:
     base_sql = f"FROM erp_ventas v{join} WHERE " + " AND ".join(donde)
     comp = base_sql + " AND v.estado = 'completada'"
 
-    clave = GRANULARIDADES[x["gran"]].format(c="v.creada")
+    clave = _clave_gran(x["gran"], "v.creada")
     serie = filas_a_dicts(c.execute(f"SELECT {clave} periodo, COUNT(DISTINCT v.id) ventas, COALESCE({monto},0) monto " + comp + " GROUP BY 1 ORDER BY 1", params))
     tot = c.execute(f"SELECT COUNT(DISTINCT v.id) n, COALESCE({monto},0) monto " + comp, params).fetchone()
     unid = c.execute("SELECT COALESCE(SUM(i.cantidad),0) FROM erp_ventas v JOIN erp_venta_items i ON i.venta_id = v.id WHERE " + " AND ".join(donde) +
@@ -110,7 +118,7 @@ def _ventas(c, x) -> dict:
     top = filas_a_dicts(c.execute(
         "SELECT i.producto_id, i.codigo, i.nombre, SUM(i.cantidad) unidades, SUM(i.subtotal) monto FROM erp_venta_items i JOIN erp_ventas v ON v.id=i.venta_id "
         "WHERE " + " AND ".join(d2) + (" AND i.categoria = ? COLLATE NOCASE" if x["categoria"] and x["categoria"] != "__sin__" else "") +
-        " GROUP BY i.producto_id ORDER BY unidades DESC, monto DESC LIMIT 10", p2 + ([x["categoria"]] if x["categoria"] and x["categoria"] != "__sin__" else [])))
+        " GROUP BY i.producto_id, i.codigo, i.nombre ORDER BY unidades DESC, monto DESC LIMIT 10", p2 + ([x["categoria"]] if x["categoria"] and x["categoria"] != "__sin__" else [])))
     cat_sql = " AND p.categoria = ? COLLATE NOCASE" if x["categoria"] and x["categoria"] != "__sin__" else (" AND p.categoria = ''" if x["categoria"] == "__sin__" else "")
     cat_par = [x["categoria"]] if x["categoria"] and x["categoria"] != "__sin__" else []
     menos = filas_a_dicts(c.execute(
@@ -130,7 +138,7 @@ def _ventas(c, x) -> dict:
 # ---------------------------------------------------------------- caja
 def _caja(c, x) -> dict:
     marcas, ids = _en(x["ids"])
-    clave = GRANULARIDADES[x["gran"]].format(c="m.creado")
+    clave = _clave_gran(x["gran"], "m.creado")
     params = ids + [x["desde"], x["hasta"]]
     cond = f"m.empresa_id IN {marcas} AND substr(m.creado,1,10) >= ? AND substr(m.creado,1,10) <= ?"
     serie = filas_a_dicts(c.execute(
@@ -159,7 +167,7 @@ def _inventario(c, x) -> dict:
     por_tipo = filas_a_dicts(c.execute(
         f"SELECT m.tipo, COUNT(*) movimientos, COALESCE(SUM(ABS(m.cantidad)),0) unidades FROM erp_movimientos m JOIN erp_productos p ON p.id=m.producto_id "
         f"WHERE {donde}{extra} GROUP BY m.tipo ORDER BY m.tipo", params + p_extra))
-    clave = GRANULARIDADES[x["gran"]].format(c="m.creado")
+    clave = _clave_gran(x["gran"], "m.creado")
     serie = filas_a_dicts(c.execute(
         f"SELECT {clave} periodo, COUNT(*) movimientos FROM erp_movimientos m JOIN erp_productos p ON p.id=m.producto_id WHERE {donde}{extra} GROUP BY 1 ORDER BY 1",
         params + p_extra))
@@ -177,7 +185,7 @@ def _chatbot(c, x) -> dict:
     if x["canal"]:
         donde += " AND cv.canal = ?"
         params.append(x["canal"])
-    clave = GRANULARIDADES[x["gran"]].format(c="m.creado")
+    clave = _clave_gran(x["gran"], "m.creado")
     serie = filas_a_dicts(c.execute(f"SELECT {clave} periodo, COUNT(*) consultas, COUNT(DISTINCT cv.id) conversaciones FROM mensajes m JOIN conversaciones cv ON cv.id=m.conversacion_id WHERE {donde} GROUP BY 1 ORDER BY 1", params))
     por_canal = filas_a_dicts(c.execute(f"SELECT cv.canal canal, COUNT(*) consultas, COUNT(DISTINCT cv.id) conversaciones FROM mensajes m JOIN conversaciones cv ON cv.id=m.conversacion_id WHERE {donde} GROUP BY 1 ORDER BY 2 DESC", params))
     r = {"consultas": sum(f["consultas"] for f in serie), "conversaciones": sum(f["conversaciones"] for f in por_canal), "serie": serie, "por_canal": por_canal}
@@ -199,7 +207,7 @@ def _derivaciones(c, x) -> dict:
         params.append(x["canal"])
     por_estado = {r[0]: r[1] for r in c.execute(f"SELECT d.estado, COUNT(*) FROM derivaciones d WHERE {donde} GROUP BY 1", params)}
     por_canal = filas_a_dicts(c.execute(f"SELECT d.canal canal, COUNT(*) solicitudes FROM derivaciones d WHERE {donde} GROUP BY 1 ORDER BY 2 DESC", params))
-    clave = GRANULARIDADES[x["gran"]].format(c="d.creada")
+    clave = _clave_gran(x["gran"], "d.creada")
     serie = filas_a_dicts(c.execute(f"SELECT {clave} periodo, COUNT(*) solicitudes FROM derivaciones d WHERE {donde} GROUP BY 1 ORDER BY 1", params))
     r = {
         "total": sum(por_estado.values()), "pendientes": por_estado.get("pendiente", 0), "cerradas": por_estado.get("cerrada", 0),

@@ -21,6 +21,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from api_logger import registrar_api
+import db
 import derivaciones
 import empresas
 import erp
@@ -154,7 +155,7 @@ def cargar_catalogo(empresa_id: int = 1):
             return cache["items"]
     except Exception as e:  # noqa: BLE001 - si el ERP falla, el chatbot sigue con el catálogo original
         print(f"[chatbot] no se pudo leer el catálogo del ERP: {e}")
-    return _catalogo_pits_db() if empresa_id == 1 else []
+    return _catalogo_pits_db() if (empresa_id == 1 and not db.es_postgres()) else []
 
 
 def _equivalentes(a: str, b: str) -> bool:
@@ -186,8 +187,8 @@ def _puntaje_termino(termino: str, texto: str, peso_nombre: float, peso_detalle:
     return peso_nombre * (2.0 if exacta else 1.0) if peso_nombre else peso_detalle
 
 
-@registrar_api("SQLite (Catálogo Pits)")
-def buscar_productos_sqlite(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id: int = 1):
+@registrar_api("Catálogo de productos")
+def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id: int = 1):
     catalogo = cargar_catalogo(empresa_id)
     originales, sinonimos = expandir_terminos(consulta)
     if not originales:
@@ -455,7 +456,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
             partes.append(f"📦 Total en carrito: {len(carrito)}. Escribe 'cotizar' para generar tu PDF.")
         return "\n".join(partes), None
 
-    resultados = buscar_productos_sqlite(texto, LIMITE_RESULTADOS, empresa_id)
+    resultados = buscar_productos(texto, LIMITE_RESULTADOS, empresa_id)
     if not resultados:
         sesion["ofrecer_derivar"] = True
         sesion["consulta_sin_resultado"] = texto[:200]

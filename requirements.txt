@@ -4,3 +4,4 @@ reportlab
 pandas
 openpyxl
 tzdata
+psycopg2-binary

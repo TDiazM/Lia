@@ -1,6 +1,6 @@
 # Lia
 
-Lia es el ecosistema de atención y cotizaciones de Pits Detailing: un asistente que busca productos en un catálogo local (SQLite),
+Lia es el ecosistema de atención y cotizaciones de Pits Detailing: un asistente que busca productos en un catálogo de productos en base de datos (PostgreSQL),
 arma un carrito y genera una cotización en PDF. Incluye una página de demostración (`index.html`).
 
 ## Rutas del proyecto (un solo servidor)
@@ -85,7 +85,7 @@ Simulación interactiva e independiente del chatbot (carpeta `totem/`, HTML/CSS/
 
 ## Plataforma y base de datos
 
-- Los datos nuevos (conversaciones del chatbot web, cotizaciones y pedidos del tótem) se guardan en `data/plataforma.db` (SQLite, se crea sola). El catálogo `pits.db` sigue siendo de solo lectura. **`data/plataforma.db` está en `.gitignore`: contiene datos reales, no la subas a GitHub.** El catálogo `data/pits.db` sí forma parte del proyecto.
+- Los datos nuevos (conversaciones del chatbot web, cotizaciones y pedidos del tótem) se guardan en la base de datos **PostgreSQL** indicada en la variable `DATABASE_URL`. Si no existe esa variable, el sistema usa un archivo local `data/plataforma.db` solo para desarrollo en el computador. **`data/plataforma.db` está en `.gitignore`: contiene datos reales, no la subas a GitHub.** El catálogo `data/pits.db` sí forma parte del proyecto.
 - Los pedidos del tótem parten en el N° 104 y siguen aumentando. "Reiniciar demo" limpia el tablero pero **archiva** los pedidos (siguen visibles en el panel del cliente).
 - Si el servidor no responde, el tótem sigue funcionando en modo local (localStorage), como antes; esos pedidos no quedan registrados en la plataforma.
 - **Acceso a los paneles**: con usuario y contraseña, con dos roles: `admin` (panel `/admin`; también puede abrir `/cliente` para dar soporte) y `cliente` (solo `/cliente`). Ver la sección siguiente.
@@ -180,3 +180,42 @@ python -m unittest discover -s tests -p "test_*.py"
 ### Chatbot por empresa
 `<script src="https://TU-SERVIDOR/widget.js" data-empresa="codigo-de-la-empresa" defer></script>` — usa el catálogo y el stock de esa empresa;
 título, bienvenida y color se configuran en `/panel` > Chatbot. El tótem y el chatbot tienen el botón «Hablar con una persona».
+
+
+## Base de datos: PostgreSQL
+
+El sistema usa **PostgreSQL** como base de datos profesional (la variable `DATABASE_URL` indica dónde está).
+
+| Variable | Ejemplo |
+|---|---|
+| `DATABASE_URL` | `postgresql://lia:TU_CLAVE@localhost:5432/lia` |
+
+Si `DATABASE_URL` no existe, el sistema usa el archivo `data/plataforma.db` (solo para probar en un computador).
+
+### Instalación en el servidor (Ubuntu / AWS)
+
+```bash
+sudo apt update && sudo apt install -y postgresql
+sudo -u postgres psql -c "CREATE USER lia WITH PASSWORD 'TU_CLAVE';"
+sudo -u postgres psql -c "CREATE DATABASE lia OWNER lia;"
+sudo -u postgres psql -d lia -c "CREATE EXTENSION IF NOT EXISTS citext;"
+source venv/bin/activate && pip install -r requirements.txt
+```
+
+Agrega la línea `DATABASE_URL=postgresql://lia:TU_CLAVE@localhost:5432/lia` al archivo `/etc/lia.env` y reinicia el servicio (`sudo systemctl restart lia`).
+
+### Pasar los datos que ya existían (una sola vez)
+
+Con el servicio detenido y la variable `DATABASE_URL` definida:
+
+```bash
+python migrar_a_postgres.py            # copia data/plataforma.db a PostgreSQL y verifica las cantidades
+```
+
+El archivo anterior no se modifica. Después de comprobar que todo funciona puedes guardarlo como respaldo.
+
+### Respaldos
+
+```bash
+pg_dump -U lia -h localhost lia > respaldo_$(date +%F).sql
+```

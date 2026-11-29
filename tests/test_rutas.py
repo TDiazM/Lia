@@ -112,8 +112,8 @@ class TestSesionYPermisos(RutasBase):
 
     def test_clave_temporal_bloquea_el_panel(self):
         u = self.usuario("nuevo", "vendedor")
-        import sqlite3, base
-        with sqlite3.connect(base.DB_PATH) as c:
+        import base
+        with base.transaccion() as c:
             c.execute("UPDATE usuarios SET debe_cambiar_clave=1 WHERE id=?", (u["id"],))
         t = self.token(u)
         self.assertEqual(self.codigo("GET", "/api/panel/catalogo", t), 403)

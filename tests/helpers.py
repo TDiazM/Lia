@@ -14,6 +14,20 @@ except ImportError:           # sin FastAPI instalado: se usa el sustituto míni
     sys.path.append(os.path.join(AQUI, "_fastapi_shim"))
 
 import base  # noqa: E402
+import db  # noqa: E402
+
+
+def _reiniciar_postgres():
+    """En modo PostgreSQL cada prueba empieza con un esquema vacío (equivale a la base temporal de SQLite)."""
+    c = db.conectar("")
+    try:
+        c.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        c.execute("CREATE SCHEMA public")
+        c.commit()
+    finally:
+        c.close()
+    from db import _pk_cache
+    _pk_cache.clear()
 
 
 class BaseTest(unittest.TestCase):
@@ -26,6 +40,8 @@ class BaseTest(unittest.TestCase):
         base.PITS_DB_PATH = os.path.join(self.dir, "no_existe.db")   # sin catálogo base: la prueba arma sus productos
         self._parchar_modulos()
         import plataforma
+        if db.es_postgres():
+            _reiniciar_postgres()
         plataforma.iniciar()
 
     def _parchar_modulos(self):

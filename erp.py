@@ -11,9 +11,9 @@ Principios:
 """
 import json
 import re
-import sqlite3
 
 import base
+import db
 from base import ErrorNegocio, ahora_iso, auditar, entero, fila_a_dict, filas_a_dicts, hoy, lectura, plegar, texto, transaccion
 from migraciones import CONFIG_EMPRESA_POR_DEFECTO
 
@@ -179,7 +179,7 @@ def crear_producto(empresa_id: int, usuario: dict, datos: dict, ip: str = "") ->
                 (empresa_id, v["codigo"], v["nombre"], v["descripcion"], v["categoria"], v["marca"], v["compatibilidad"], v["precio"],
                  v["ubicacion"], v["stock_minimo"], 1 if stock_dado else 0, _busqueda(v), ahora, ahora),
             ).lastrowid
-        except sqlite3.IntegrityError:
+        except db.errores.IntegrityError:
             raise ErrorNegocio(f"Ya existe un producto con el código {v['codigo']}.", 409)
         if stock_inicial > 0:
             _mover(c, empresa_id, usuario, pid, "entrada", stock_inicial, "Stock inicial", "")
@@ -202,7 +202,7 @@ def editar_producto(empresa_id: int, usuario: dict, producto_id: int, datos: dic
         try:
             c.execute(f"UPDATE erp_productos SET {sets} WHERE id = ? AND empresa_id = ?",
                       [*nuevo.values(), _busqueda(final), ahora_iso(), producto_id, empresa_id])
-        except sqlite3.IntegrityError:
+        except db.errores.IntegrityError:
             raise ErrorNegocio(f"Ya existe un producto con el código {nuevo.get('codigo')}.", 409)
         auditar(c, empresa_id, usuario, "producto.editar", "producto", producto_id, cambios, ip)
         return _producto_dict(_obtener(c, empresa_id, producto_id))
@@ -334,10 +334,10 @@ def resumen_inventario(empresa_id: int) -> dict:
     with lectura() as c:
         r = c.execute(
             "SELECT COUNT(*) total, "
-            "SUM(estado='activo') activos, SUM(estado='inactivo') inactivos, "
-            "SUM(estado='activo' AND stock_inicializado=0) sin_ini, "
-            "SUM(estado='activo' AND stock_inicializado=1 AND stock=0) agotados, "
-            "SUM(estado='activo' AND stock_inicializado=1 AND stock>0 AND stock_minimo>0 AND stock<=stock_minimo) bajos, "
+            "SUM(CASE WHEN estado='activo' THEN 1 ELSE 0 END) activos, SUM(CASE WHEN estado='inactivo' THEN 1 ELSE 0 END) inactivos, "
+            "SUM(CASE WHEN estado='activo' AND stock_inicializado=0 THEN 1 ELSE 0 END) sin_ini, "
+            "SUM(CASE WHEN estado='activo' AND stock_inicializado=1 AND stock=0 THEN 1 ELSE 0 END) agotados, "
+            "SUM(CASE WHEN estado='activo' AND stock_inicializado=1 AND stock>0 AND stock_minimo>0 AND stock<=stock_minimo THEN 1 ELSE 0 END) bajos, "
             "COALESCE(SUM(CASE WHEN estado='activo' AND stock_inicializado=1 THEN stock END),0) unidades, "
             "COALESCE(SUM(CASE WHEN estado='activo' AND stock_inicializado=1 THEN stock*precio END),0) valor "
             "FROM erp_productos WHERE empresa_id=?", (empresa_id,)).fetchone()
@@ -372,7 +372,7 @@ def version_catalogo(empresa_id: int) -> tuple:
     with lectura() as c:
         r = c.execute("SELECT COUNT(*), COALESCE(MAX(actualizado),''), COALESCE(SUM(id*precio),0), "
                       "COALESCE(SUM(id*(CASE WHEN stock_inicializado=1 THEN stock+1 ELSE 0 END)),0), "
-                      "COALESCE(SUM(id*(estado='activo')),0), COALESCE(SUM(id*length(nombre||marca||descripcion||categoria)),0) "
+                      "COALESCE(SUM(CASE WHEN estado='activo' THEN id ELSE 0 END),0), COALESCE(SUM(id*length(nombre||marca||descripcion||categoria)),0) "
                       "FROM erp_productos WHERE empresa_id=?", (empresa_id,)).fetchone()
     return tuple(r)
 

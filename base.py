@@ -2,7 +2,7 @@
 Utilidades comunes de la plataforma multi-cliente: base de datos, hora de Chile, validaciones y auditoría.
 
 Todos los módulos nuevos (erp, derivaciones, empresas, reportes) usan este archivo para no repetir código:
-  - con() / transaccion(): conexión a data/plataforma.db (la transacción bloquea escrituras concurrentes).
+  - con() / transaccion(): conexión a la base de datos (db.py elige PostgreSQL o SQLite; la transacción ordena las escrituras concurrentes).
   - ahora_iso() / hoy(): hora de Chile (America/Santiago). Se guarda como texto ISO sin zona, igual que el resto de la plataforma.
   - ErrorNegocio: error con mensaje para el usuario y código HTTP; las rutas lo convierten en respuesta.
   - auditar(): registro de operaciones importantes (tabla auditoria).
@@ -10,10 +10,11 @@ Todos los módulos nuevos (erp, derivaciones, empresas, reportes) usan este arch
 import json
 import os
 import re
-import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
+
+import db
 
 try:  # En Windows requiere el paquete "tzdata" (ya viene con pandas); si falta, se usa la hora del equipo.
     from zoneinfo import ZoneInfo
@@ -49,11 +50,8 @@ def hoy() -> str:
 
 
 # ---------------------------------------------------------------- base de datos
-def con() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    c = sqlite3.connect(DB_PATH, timeout=10)
-    c.row_factory = sqlite3.Row
-    return c
+def con():
+    return db.conectar(DB_PATH, timeout=10)
 
 
 @contextmanager
@@ -67,18 +65,17 @@ def lectura():
 
 @contextmanager
 def transaccion():
-    """Transacción de escritura: BEGIN IMMEDIATE toma el bloqueo antes de leer, así dos ventas
+    """Transacción de escritura: toma el turno de escritura antes de leer, así dos ventas
     simultáneas no pueden descontar el mismo stock. Si algo falla, no se guarda nada."""
-    c = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
-    c.row_factory = sqlite3.Row
+    c = db.conectar(DB_PATH, timeout=10, isolation_level=None)
     try:
-        c.execute("BEGIN IMMEDIATE")
+        db.iniciar_escritura(c)
         yield c
-        c.execute("COMMIT")
+        db.terminar(c, True)
     except BaseException:
         try:
-            c.execute("ROLLBACK")
-        except sqlite3.Error:
+            db.terminar(c, False)
+        except db.errores.Error:
             pass
         raise
     finally:

@@ -11,7 +11,6 @@ Cada ruta del panel pasa SIEMPRE por _contexto(), que:
 El frontend también oculta lo que no corresponde, pero la verificación real ocurre aquí, en el servidor.
 """
 import functools
-import sqlite3
 import threading
 import time
 from types import SimpleNamespace
@@ -21,6 +20,7 @@ from fastapi.responses import Response
 
 import auth
 import base
+import db
 import derivaciones
 import empresas
 import erp
@@ -44,8 +44,8 @@ def api(func):
             return func(*args, **kwargs)
         except ErrorNegocio as e:
             raise HTTPException(status_code=e.status, detail=e.mensaje)
-        except sqlite3.OperationalError as e:
-            if "locked" in str(e).lower() or "busy" in str(e).lower():
+        except db.errores.Error as e:
+            if any(m in str(e).lower() for m in ("locked", "busy", "could not connect", "too many connections", "deadlock")):
                 raise HTTPException(status_code=503, detail="El sistema está ocupado. Inténtalo de nuevo en unos segundos.")
             raise
     return envoltura

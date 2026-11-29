@@ -19,13 +19,13 @@ import hashlib
 import hmac
 import os
 import secrets
-import sqlite3
 import threading
 import time
 from contextlib import closing
 from datetime import datetime
 from urllib.parse import urlparse
 
+import db
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
@@ -48,32 +48,54 @@ _fallos_lock = threading.Lock()
 
 # ---------------------------------------------------------------- base de datos
 def _con():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
-    con.row_factory = sqlite3.Row
-    return con
+    return db.conectar(DB_PATH, timeout=10)
+
+
+_TABLAS_USUARIOS_PG = """
+CREATE EXTENSION IF NOT EXISTS citext;
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    rol TEXT NOT NULL CHECK (rol IN ('admin','cliente','vendedor','atencion')),
+    sal BLOB NOT NULL,
+    clave_hash BLOB NOT NULL,
+    activo INTEGER NOT NULL DEFAULT 1,
+    creado TEXT NOT NULL,
+    empresa_id INTEGER,
+    nombre TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+    permisos_extra TEXT NOT NULL DEFAULT '[]',
+    permisos_quitar TEXT NOT NULL DEFAULT '[]',
+    debe_cambiar_clave INTEGER NOT NULL DEFAULT 0,
+    ultimo_acceso TEXT
+);
+CREATE TABLE IF NOT EXISTS sesiones (
+    id_hash TEXT PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    expira REAL NOT NULL
+);
+"""
+
+_TABLAS_USUARIOS_SQLITE = """
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    rol TEXT NOT NULL CHECK (rol IN ('admin','cliente')),
+    sal BLOB NOT NULL,
+    clave_hash BLOB NOT NULL,
+    activo INTEGER NOT NULL DEFAULT 1,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sesiones (
+    id_hash TEXT PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+    expira REAL NOT NULL
+);
+"""
 
 
 def iniciar():
     with closing(_con()) as con, con:
-        con.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS usuarios (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                usuario TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                rol TEXT NOT NULL CHECK (rol IN ('admin','cliente')),
-                sal BLOB NOT NULL,
-                clave_hash BLOB NOT NULL,
-                activo INTEGER NOT NULL DEFAULT 1,
-                creado TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS sesiones (
-                id_hash TEXT PRIMARY KEY,
-                usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
-                expira REAL NOT NULL
-            );
-            """
-        )
+        con.executescript(_TABLAS_USUARIOS_PG if db.es_postgres() else _TABLAS_USUARIOS_SQLITE)
 
 
 # ---------------------------------------------------------------- contraseñas
@@ -115,7 +137,7 @@ def crear_usuario(usuario: str, clave: str, rol: str, empresa_id=None, nombre: s
                  1 if debe_cambiar_clave else 0),
             )
             return cur.lastrowid
-    except sqlite3.IntegrityError:
+    except db.errores.IntegrityError:
         raise ValueError("Ese usuario ya existe.")
 
 
