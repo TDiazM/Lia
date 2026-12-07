@@ -6,115 +6,302 @@
 <link rel="icon" href="data:,">
 <title>Maqueta de demostración | Tienda de detailing con asistente de cotizaciones</title>
 <style>
+:root{--f950:#283627;--f800:#5e7a5d;--f600:#6fa074;--mint:#cde2c7;--mint-l:#e8f2e5;--cream:#faf7ee;--cream-d:#f1ede0;--terra:#c9796a;--terra-d:#b56354;--linea:#e6e1d2}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2a1e;background:#fff;line-height:1.5;padding-top:var(--pits-nav-h,0px)}
-.aviso{background:#fff3cd;color:#664d03;text-align:center;padding:8px 12px;font-size:13px;border-bottom:1px solid #ffe69c}
-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 32px;border-bottom:1px solid #eee;flex-wrap:wrap}
-.logo{font-weight:800;font-size:20px;letter-spacing:.04em;color:#283627}
-nav{display:flex;gap:20px;font-size:14px;flex-wrap:wrap}
-nav a{color:#283627;text-decoration:none}
-nav a:hover{text-decoration:underline}
-.hero{background:linear-gradient(135deg,#283627,#5e7a5d);color:#faf7ee;padding:64px 32px;text-align:center}
-.hero h1{margin:0 0 12px;font-size:clamp(26px,4vw,40px)}
-.hero p{margin:0 auto 24px;max-width:560px;opacity:.9}
-.hero a{display:inline-block;background:#c9796a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700}
-main{max-width:1100px;margin:0 auto;padding:40px 24px}
-h2{margin:0 0 20px;font-size:24px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px}
-.prod{border:1px solid #e6e1d2;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px;background:#fff}
-.img{height:130px;border-radius:10px;background:linear-gradient(135deg,#cde2c7,#e8f2e5);display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800;color:#5e7a5d}
-.cat{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#6fa074;font-weight:700}
-.prod h3{margin:0;font-size:14px;font-weight:600;min-height:60px}
-.precio{margin:0;font-weight:800;font-size:18px}
-.prod button{margin-top:auto;border:1px solid #283627;background:#fff;color:#283627;border-radius:10px;padding:8px;font-weight:600;cursor:pointer}
-.prod button:hover{background:#283627;color:#fff}
-.nota{margin-top:36px;padding:16px 20px;background:#faf7ee;border:1px solid #ebdcb4;border-radius:12px;font-size:14px}
-code{background:#f1ede0;padding:2px 6px;border-radius:6px;font-size:13px}
-footer{margin-top:40px;padding:24px 32px;background:#283627;color:#cde2c7;font-size:13px;text-align:center}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2a1e;background:#fff;line-height:1.55;padding-top:var(--pits-nav-h,0px)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+.aviso{background:#fff3cd;color:#664d03;text-align:center;padding:8px 14px;font-size:13px;border-bottom:1px solid #ffe69c}
+.contenedor{max-width:1120px;margin:0 auto;padding:0 20px}
+
+/* cabecera */
+header{border-bottom:1px solid #eee;background:#fff;position:sticky;top:var(--pits-nav-h,0px);z-index:20}
+.cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
+.logo{font-weight:800;font-size:20px;letter-spacing:.06em;color:var(--f950)}
+.logo span{color:var(--terra)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav a{color:var(--f950);text-decoration:none;font-size:14px;font-weight:600;padding:8px 12px;border-radius:999px;transition:background .2s}
+nav a:hover{background:var(--mint-l)}
+
+/* portada */
+.hero{background:linear-gradient(135deg,#283627 0%,#3f533e 55%,#5e7a5d 100%);color:var(--cream);padding:72px 0 64px}
+.hero-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:40px;align-items:center}
+.etiqueta{display:inline-block;background:rgba(205,226,199,.16);color:var(--mint);border:1px solid rgba(205,226,199,.35);padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px}
+.hero h1{margin:0 0 14px;font-size:clamp(30px,5vw,48px);line-height:1.1;letter-spacing:-.02em}
+.hero h1 span{color:#f0b9ad}
+.hero p{margin:0 0 26px;max-width:540px;font-size:17px;opacity:.92}
+.botones{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font:inherit;font-weight:700;padding:13px 22px;border-radius:12px;border:2px solid transparent;cursor:pointer;transition:background .2s,transform .15s}
+.btn:active{transform:scale(.98)}
+.btn.principal{background:var(--terra);color:#fff}
+.btn.principal:hover{background:var(--terra-d)}
+.btn.claro{background:transparent;color:var(--cream);border-color:rgba(250,247,238,.5)}
+.btn.claro:hover{background:rgba(250,247,238,.12)}
+.tarjeta-chat{background:rgba(250,247,238,.97);color:#1f2a1e;border-radius:18px;padding:16px;box-shadow:0 24px 50px rgba(0,0,0,.28)}
+.tarjeta-chat .t{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--f800);margin-bottom:10px}
+.burb{padding:9px 12px;border-radius:12px;font-size:14px;margin-bottom:8px;max-width:92%}
+.burb.u{background:var(--f950);color:#fff;margin-left:auto;border-top-right-radius:4px}
+.burb.b{background:#fff;border:1px solid var(--linea);border-top-left-radius:4px}
+.burb .op{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px}
+.burb .op i{font-style:normal;background:var(--terra);color:#fff;font-size:11px;font-weight:700;border-radius:7px;padding:3px 8px}
+
+/* beneficios */
+.beneficios{margin-top:-30px;position:relative;z-index:2}
+.ben-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.ben{background:#fff;border:1px solid var(--linea);border-radius:16px;padding:18px;box-shadow:0 10px 26px rgba(40,54,39,.08)}
+.ben b{display:block;font-size:15px;margin-bottom:4px}
+.ben span{font-size:14px;color:#4b5a49}
+.ico{width:38px;height:38px;border-radius:11px;background:var(--mint-l);color:var(--f800);display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:10px}
+
+/* secciones */
+section.bloque{padding:56px 0 8px}
+h2{margin:0 0 6px;font-size:clamp(22px,3vw,28px);letter-spacing:-.01em}
+.sub{margin:0 0 22px;color:#5a6a58}
+
+/* cómo funciona */
+.pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:p}
+.paso{background:var(--cream);border:1px solid var(--linea);border-radius:16px;padding:18px 18px 18px 64px;position:relative}
+.paso::before{counter-increment:p;content:counter(p);position:absolute;left:16px;top:16px;width:36px;height:36px;border-radius:50%;background:var(--f800);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.paso b{display:block;margin-bottom:2px}
+.paso span{font-size:14px;color:#4b5a49}
+
+/* filtros y productos */
+.filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:18px;-webkit-overflow-scrolling:touch}
+.filtro{flex:none;border:1px solid var(--linea);background:#fff;color:var(--f950);font:inherit;font-weight:600;font-size:14px;padding:9px 16px;border-radius:999px;cursor:pointer;transition:background .2s}
+.filtro:hover{background:var(--mint-l)}
+.filtro[aria-pressed="true"]{background:var(--f800);border-color:var(--f800);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:18px}
+.prod{border:1px solid var(--linea);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px;background:#fff;transition:box-shadow .2s,transform .2s}
+.prod:hover{box-shadow:0 14px 30px rgba(40,54,39,.12);transform:translateY(-2px)}
+.prod[hidden]{display:none}
+.img{height:120px;border-radius:12px;background:linear-gradient(135deg,var(--mint),var(--mint-l));display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:800;color:var(--f800)}
+.cat{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--f600);font-weight:700;margin-top:4px}
+.prod h3{margin:0;font-size:14px;font-weight:600;line-height:1.35;min-height:57px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.precio{margin:2px 0 6px;font-weight:800;font-size:19px;color:var(--f950)}
+.prod button{margin-top:auto;border:1.5px solid var(--f950);background:#fff;color:var(--f950);border-radius:11px;padding:10px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
+.prod button:hover{background:var(--f950);color:#fff}
+
+/* preguntas */
+.faq{display:grid;gap:10px;max-width:820px}
+details{border:1px solid var(--linea);border-radius:14px;background:#fff;padding:0}
+summary{cursor:pointer;font-weight:700;padding:15px 18px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--terra);font-size:20px;line-height:1}
+details[open] summary::after{content:"–"}
+details p{margin:0;padding:0 18px 16px;color:#4b5a49;font-size:15px}
+
+/* cierre */
+.cierre{margin:56px 0 0;background:var(--cream);border-top:1px solid var(--linea);border-bottom:1px solid var(--linea);padding:40px 0;text-align:center}
+.cierre h2{margin-bottom:8px}
+.cierre p{margin:0 auto 20px;max-width:520px;color:#4b5a49}
+footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px;text-align:center}
+
+@media (max-width:860px){
+  .hero{padding:44px 0 56px}
+  .hero-grid{grid-template-columns:1fr;gap:28px}
+  .ben-grid,.pasos{grid-template-columns:1fr}
+  .beneficios{margin-top:-24px}
+}
+@media (max-width:560px){
+  .contenedor{padding:0 14px}
+  .cab{flex-direction:column;align-items:flex-start;gap:6px;padding:10px 0}
+  nav{overflow-x:auto;flex-wrap:nowrap;width:100%;padding-bottom:4px}
+  nav a{white-space:nowrap;padding:7px 11px}
+  .hero p{font-size:16px}
+  .btn{width:100%}
+  .grid{grid-template-columns:repeat(2,1fr);gap:12px}
+  .prod{padding:10px}
+  .img{height:84px;font-size:32px}
+  .prod h3{font-size:13px;min-height:52px}
+  .precio{font-size:16px}
+  .prod button{font-size:13px;padding:9px 6px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <div class="aviso"><strong>Maqueta de demostración.</strong> Así se vería el asistente dentro de una tienda en línea. No es el sitio de ningún negocio real.</div>
+
 <header>
-  <div class="logo">TIENDA DEMO</div>
-  <nav aria-label="Principal">
-    <a href="#productos">Limpieza y cuidado</a><a href="#productos">Protección</a><a href="#productos">Accesorios</a><a href="#productos">Ruedas</a>
-  </nav>
+  <div class="contenedor cab">
+    <div class="logo">TIENDA <span>DEMO</span></div>
+    <nav aria-label="Principal">
+      <a href="#productos" data-filtro="todos">Todo</a>
+      <a href="#productos" data-filtro="Lavado">Lavado</a>
+      <a href="#productos" data-filtro="Protección">Protección</a>
+      <a href="#productos" data-filtro="Accesorios">Accesorios</a>
+      <a href="#productos" data-filtro="Ruedas">Ruedas</a>
+    </nav>
+  </div>
 </header>
+
 <section class="hero">
-  <h1>Todo para el detailing de tu auto</h1>
-  <p>Busca productos, arma tu lista y pide tu cotización en PDF con el asistente de la esquina inferior derecha.</p>
-  <a href="#productos">Ver productos</a>
+  <div class="contenedor hero-grid">
+    <div>
+      <span class="etiqueta">Detailing profesional</span>
+      <h1>Todo para el detailing de tu auto, <span>con tu cotización lista en minutos</span></h1>
+      <p>Cuéntale al asistente qué necesitas. Te muestra opciones reales con precio, arma tu lista y te entrega la cotización en PDF.</p>
+      <div class="botones">
+        <a class="btn principal" href="#productos">Ver productos</a>
+        <button class="btn claro" type="button" id="abrir-chat">Hablar con el asistente</button>
+      </div>
+    </div>
+    <div class="tarjeta-chat" aria-hidden="true">
+      <div class="t">Así conversa el asistente</div>
+      <div class="burb u">necesito shampoo</div>
+      <div class="burb b">Encontré estas opciones:
+        <div class="op"><i>+ A</i> Shampoo Automotriz Concentrado</div>
+        <div class="op"><i>+ B</i> Shampoo pH Neutro 500 ml</div>
+      </div>
+      <div class="burb u">a</div>
+      <div class="burb b">🛒 Agregado. Escribe «cotizar» para tu PDF.</div>
+    </div>
+  </div>
 </section>
-<main id="productos">
-  <h2>Productos destacados</h2>
-  <div class="grid">
-      <article class="prod">
+
+<div class="beneficios">
+  <div class="contenedor ben-grid">
+    <div class="ben"><div class="ico" aria-hidden="true">🏷️</div><b>Precios del catálogo real</b><span>El asistente responde con los precios y el stock que tiene la tienda, sin inventar datos.</span></div>
+    <div class="ben"><div class="ico" aria-hidden="true">📄</div><b>Cotización en PDF</b><span>Agrega productos con un toque y descarga tu cotización al instante.</span></div>
+    <div class="ben"><div class="ico" aria-hidden="true">🤝</div><b>Una persona cuando la necesites</b><span>Si el asistente no puede ayudarte, deja tu teléfono o correo y el equipo te contacta.</span></div>
+  </div>
+</div>
+
+<section class="bloque">
+  <div class="contenedor">
+    <h2>Cómo funciona</h2>
+    <p class="sub">Tres pasos, sin registrarte ni instalar nada.</p>
+    <div class="pasos">
+      <div class="paso"><b>Pregunta por un producto</b><span>Escribe, por ejemplo, «cera», «shampoo» o «microfibra».</span></div>
+      <div class="paso"><b>Elige con un toque</b><span>Toca el botón <strong>+ A</strong>, <strong>+ B</strong>… de la opción que te sirva.</span></div>
+      <div class="paso"><b>Descarga tu cotización</b><span>Escribe «cotizar» y recibe tu PDF con el total.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="bloque" id="productos">
+  <div class="contenedor">
+    <h2>Productos destacados</h2>
+    <p class="sub">Toca «Preguntar al asistente» y mira cómo responde con la información del catálogo.</p>
+    <div class="filtros" role="group" aria-label="Filtrar por categoría">
+      <button class="filtro" type="button" data-filtro="todos" aria-pressed="true">Todos</button>
+      <button class="filtro" type="button" data-filtro="Lavado" aria-pressed="false">Lavado</button>
+      <button class="filtro" type="button" data-filtro="Protección" aria-pressed="false">Protección</button>
+      <button class="filtro" type="button" data-filtro="Secado" aria-pressed="false">Secado</button>
+      <button class="filtro" type="button" data-filtro="Limpieza" aria-pressed="false">Limpieza</button>
+      <button class="filtro" type="button" data-filtro="Accesorios" aria-pressed="false">Accesorios</button>
+      <button class="filtro" type="button" data-filtro="Ruedas" aria-pressed="false">Ruedas</button>
+    </div>
+    <div class="grid">
+      <article class="prod" data-cat="Lavado">
         <div class="img" aria-hidden="true">V</div>
         <span class="cat">Lavado</span>
         <h3>Vonixx V-Floc 1,5 L – Shampoo Automotriz Concentrado (Lavado Ecológico)</h3>
         <p class="precio">$22.990</p>
         <button type="button" data-q="Vonixx V-Floc 1,5 L – Shampoo Automotriz Concentrado (Lavado Ecológico)">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Protección">
         <div class="img" aria-hidden="true">V</div>
         <span class="cat">Protección</span>
         <h3>Vintex Cera Express 500 ml – Cera Líquida Protección y Brillo para Auto</h3>
         <p class="precio">$8.990</p>
         <button type="button" data-q="Vintex Cera Express 500 ml – Cera Líquida Protección y Brillo para Auto">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Secado">
         <div class="img" aria-hidden="true">Z</div>
         <span class="cat">Secado</span>
         <h3>Zacs Toalla Microfibra 40x60cm 350gsm</h3>
         <p class="precio">$4.990</p>
         <button type="button" data-q="Zacs Toalla Microfibra 40x60cm 350gsm">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Ruedas">
         <div class="img" aria-hidden="true">S</div>
         <span class="cat">Ruedas</span>
         <h3>SONAX LIMPIADOR DE LLANTAS STAR 750ML</h3>
         <p class="precio">$8.990</p>
         <button type="button" data-q="SONAX LIMPIADOR DE LLANTAS STAR 750ML">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Protección">
         <div class="img" aria-hidden="true">C</div>
         <span class="cat">Protección</span>
         <h3>Chemical Guys Cera Y Sellador Instawax Carnauba</h3>
         <p class="precio">$26.990</p>
         <button type="button" data-q="Chemical Guys Cera Y Sellador Instawax Carnauba">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Limpieza">
         <div class="img" aria-hidden="true">V</div>
         <span class="cat">Limpieza</span>
         <h3>Vintex Removex 5 L Desengrasante y Limpiador de Chasis – Desengrasante Concentrado para Suciedad Pesada</h3>
         <p class="precio">$49.990</p>
         <button type="button" data-q="Vintex Removex 5 L Desengrasante y Limpiador de Chasis – Desengrasante Concentrado para Suciedad Pesada">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Accesorios">
         <div class="img" aria-hidden="true">Z</div>
         <span class="cat">Accesorios</span>
         <h3>Zacs Aplicador Neumatico</h3>
         <p class="precio">$2.490</p>
         <button type="button" data-q="Zacs Aplicador Neumatico">Preguntar al asistente</button>
       </article>
-      <article class="prod">
+      <article class="prod" data-cat="Accesorios">
         <div class="img" aria-hidden="true">M</div>
         <span class="cat">Accesorios</span>
         <h3>Motorlife Cepillo Limpieza Multiuso</h3>
         <p class="precio">$9.690</p>
         <button type="button" data-q="Motorlife Cepillo Limpieza Multiuso">Preguntar al asistente</button>
       </article>
+    </div>
   </div>
-</main>
+</section>
+
+<section class="bloque">
+  <div class="contenedor">
+    <h2>Preguntas frecuentes</h2>
+    <p class="sub">Lo que suelen preguntar quienes prueban el asistente.</p>
+    <div class="faq">
+      <details><summary>¿Los precios y el stock son reales?</summary><p>Sí. El asistente lee el catálogo de la tienda, así que muestra los precios y la disponibilidad que el negocio tiene registrados en ese momento.</p></details>
+      <details><summary>¿Qué pasa si pregunto algo que el asistente no sabe?</summary><p>Te lo dice con honestidad y te ofrece pasar tu consulta a una persona del equipo. Puedes dejar tu nombre y un teléfono o correo para que te contacten.</p></details>
+      <details><summary>¿Puedo recibir la cotización por correo?</summary><p>Por ahora la descargas en PDF desde el chat. Si prefieres que te la envíen, el asistente deja tu solicitud para que una persona del equipo lo haga.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="cierre">
+  <div class="contenedor">
+    <h2>¿Listo para probarlo?</h2>
+    <p>Escribe lo que buscas y arma tu cotización en menos de un minuto.</p>
+    <button class="btn principal" type="button" id="abrir-chat-2">Abrir el asistente</button>
+  </div>
+</section>
+
 <footer>Maqueta de demostración &middot; los productos y precios provienen del catálogo cargado en el asistente</footer>
+
 <script src="/widget.js" data-titulo="Asistente de cotizaciones" defer></script>
 <script src="/nav.js" defer></script>
 <script>
-document.addEventListener('click', function (e) {
-  var b = e.target.closest('button[data-q]');
-  if (b && window.PitsChat) window.PitsChat.send(b.getAttribute('data-q'));
-});
+(function () {
+  var tarjetas = document.querySelectorAll('.prod');
+  var botones = document.querySelectorAll('.filtro');
+
+  function filtrar(cat) {
+    tarjetas.forEach(function (t) { t.hidden = !(cat === 'todos' || t.getAttribute('data-cat') === cat); });
+    botones.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-filtro') === cat ? 'true' : 'false'); });
+  }
+  botones.forEach(function (b) { b.addEventListener('click', function () { filtrar(b.getAttribute('data-filtro')); }); });
+  document.querySelectorAll('nav a[data-filtro]').forEach(function (a) {
+    a.addEventListener('click', function () { filtrar(a.getAttribute('data-filtro')); });
+  });
+
+  function abrirChat() { if (window.PitsChat && window.PitsChat.open) window.PitsChat.open(); else if (window.PitsChat) window.PitsChat.send('hola'); }
+  ['abrir-chat', 'abrir-chat-2'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('click', abrirChat);
+  });
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-q]');
+    if (b && window.PitsChat) window.PitsChat.send(b.getAttribute('data-q'));
+  });
+})();
 </script>
 </body>
 </html>
