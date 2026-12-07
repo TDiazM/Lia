@@ -32,7 +32,7 @@
   var COLOR = /^#[0-9a-f]{3,8}$/i.test(ds.color || '') ? ds.color : '#283627';
   var ACENTO = '#C9796A';
   var EMPRESA = /^[a-z0-9_-]{1,40}$/.test(ds.empresa || '') ? ds.empresa : 'pits';
-  var BIENVENIDA = '👋 ¡Hola! Dime qué producto buscas (ej: shampoo, cera, microfibra). Luego agrega opciones al carrito y pide tu cotización en PDF.';
+  var BIENVENIDA = '👋 ¡Hola! Dime qué producto buscas (ej: shampoo, cera, microfibra). Luego agrega opciones al carrito (letra o botón +) y pide tu cotización en PDF.';
 
   var sessionId = null;
   try { sessionId = sessionStorage.getItem('pits_widget_session'); } catch (e) {}
@@ -160,12 +160,12 @@
   function burbujaBot(texto, pdfUrl) {
     var m = el('div', 'm bot');
     String(texto).split('\n').forEach(function (linea, i) {
-      var op = linea.match(/^\[(\d+)\]\s*(.*)$/);
+      var op = linea.match(/^\[(\d+|[a-z])\]\s*(.*)$/);
       if (op) {
         var fila = el('div', 'fila');
-        var mas = el('button', 'mas', '+ ' + op[1]);
+        var mas = el('button', 'mas', '+ ' + op[1].toUpperCase());
         mas.type = 'button';
-        mas.setAttribute('aria-label', 'Agregar opción ' + op[1] + ' al carrito');
+        mas.setAttribute('aria-label', 'Agregar opción ' + op[1].toUpperCase() + ' al carrito');
         mas.addEventListener('click', function () { enviar(op[1]); });
         fila.appendChild(mas);
         fila.appendChild(el('span', null, op[2]));

@@ -308,17 +308,29 @@ def generar_pdf_cotizacion(items_carrito, identificador, nombre_empresa=None):
 
 # ---------------------------------------------------------------- lógica del chat
 # Solo números y conectores: "1", "1,2", "1 y 3", "el 2", "agrega 1 2". No "aro 14", "3m", "v80".
-SELECCION_RE = re.compile(
-    r"(?:(?:el|la|los|las|numero|n|opcion|opciones|agrega|agregar|anade|anadir|quiero|item|y)\s*)*"
-    r"\d+(?:\s*(?:,|;|y|\s)\s*\d+)*"
-)
+_PREFIJO_SEL = r"(?:(?:el|la|los|las|numero|n|opcion|opciones|agrega|agregar|anade|anadir|quiero|item|y)(?:\s+|(?=\d)))*"
+_TOKEN_SEL = r"(?:\d+|[a-e])"
+_SEP_SEL = r"(?:\s*[,;]\s*|\s+y\s+|\s+)"
+SELECCION_RE = re.compile(_PREFIJO_SEL + _TOKEN_SEL + "(?:" + _SEP_SEL + _TOKEN_SEL + ")*")
+LETRAS = "abcdefghij"
+
+
+def _indice_opcion(token: str) -> int:
+    """'a' -> 1, 'b' -> 2 ... ; un número se respeta tal cual."""
+    return int(token) if token.isdigit() else LETRAS.index(token) + 1
+
+
+def _token_opcion(indice: int) -> str:
+    return LETRAS[indice - 1] if 1 <= indice <= len(LETRAS) else str(indice)
+
+
 SALUDOS = {"hola", "ayuda", "help", "menu", "buenas", "buenos dias", "buenas tardes"}
 VER_CARRITO = {"carrito", "ver carrito", "mi carrito"}
 VACIAR_CARRITO = {"vaciar", "vaciar carrito", "limpiar carrito", "borrar carrito"}
 
 AYUDA = (
     "👋 ¡Hola! Escribe el producto que buscas (ej: shampoo, cera, microfibra).\n"
-    "Luego escribe el número de la opción para agregarla al carrito.\n"
+    "Luego escribe la letra de la opción (a, b, c…) o toca su botón + para agregarla al carrito.\n"
     "Comandos: 'carrito' para verlo, 'vaciar' para limpiarlo y 'cotizar' para generar tu PDF.\n"
     "Si prefieres que te atienda una persona, escribe 'hablar con una persona'."
 )
@@ -330,6 +342,21 @@ _SI = {"si", "sii", "ok", "dale", "claro", "por favor", "si por favor", "si grac
 _NO = {"no", "no gracias", "nop", "nada"}
 _RE_CORREO = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _RE_TEL = re.compile(r"\+?\d[\d\s().-]{6,18}\d")
+# Preguntas que el asistente no puede responder (no están en el catálogo): se ofrece pasar con una persona
+_FUERA_DE_TEMA = re.compile(
+    r"\b(clima|temperatura|pronostico|llueve|lluvia|llover|lloviendo|nublado|"
+    r"que tiempo (?:hace|hara|esta|hay)|como esta el tiempo|"
+    r"fecha|que dia|dia es (?:hoy|manana)|dia de la semana|que hora|hora es|horoscopo|"
+    r"noticias|chiste|cancion|resultado del partido|quien gano|dolar|euro|bitcoin|"
+    r"receta|traduce|traduccion|capital de|presidente|"
+    r"cuanto es \d)\b"
+)
+MENSAJE_FUERA_DE_TEMA = (
+    "Eso no lo tengo en mi información: solo puedo ayudarte con productos, cotizaciones y pedidos. 🙂\n"
+    "¿Quieres que una persona del equipo te ayude con tu consulta? Responde 'sí' o 'no', "
+    "o escribe directamente tu nombre y un teléfono o correo para que te contacten "
+    "(no puedo asegurar que haya alguien disponible ahora)."
+)
 MENSAJE_DERIVADA = (
     "📨 Registré tu solicitud para que una persona del equipo la revise. Quedó pendiente: "
     "no puedo confirmar que haya alguien disponible ahora ni cuándo te responderán.\n"
@@ -402,11 +429,16 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         contacto = _contacto_desde_texto(texto)
         if contacto:
             return _derivar(session_id, empresa_id, "usuario_solicita_persona", "", sesion, contacto), None
-    # Respuesta a «¿quieres que una persona te ayude?» después de no encontrar un producto
+    # Respuesta a «¿quieres que una persona te ayude?» (producto no encontrado o pregunta fuera de tema)
     if sesion.pop("ofrecer_derivar", None) is not None:
         consulta = sesion.pop("consulta_sin_resultado", "")
+        motivo = sesion.pop("motivo_derivar", "producto_no_encontrado")
+        detalle = f"Consulta: {consulta}" if motivo == "consulta_fuera_de_tema" else f"Producto buscado: {consulta}"
+        contacto = _contacto_desde_texto(texto)
+        if contacto:                      # dejó su teléfono o correo en vez de responder sí/no
+            return _derivar(session_id, empresa_id, motivo, detalle, sesion, contacto), None
         if texto_n in _SI:
-            return _derivar(session_id, empresa_id, "producto_no_encontrado", f"Producto buscado: {consulta}", sesion), None
+            return _derivar(session_id, empresa_id, motivo, detalle, sesion), None
         if texto_n in _NO:
             return "Está bien. Puedes buscar otro producto cuando quieras.", None
 
@@ -441,14 +473,15 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
 
     if SELECCION_RE.fullmatch(texto_n):
         if not opciones:
-            return "Primero busca un producto (ej: shampoo) y luego escribe el número de la opción.", None
+            return "Primero busca un producto (ej: shampoo) y luego escribe la letra de la opción.", None
         agregados, invalidos = [], []
-        for n in dict.fromkeys(int(x) for x in re.findall(r"\d+", texto_n)):
+        fichas = re.findall(r"\d+|\b[a-e]\b", texto_n)
+        for n in dict.fromkeys(_indice_opcion(x) for x in fichas):
             if n in opciones:
                 carrito.append(opciones[n])
                 agregados.append(f"🛒 Agregado: {opciones[n]['nombre']} ({fmt_precio(opciones[n]['precio'])})")
             else:
-                invalidos.append(str(n))
+                invalidos.append(_token_opcion(n).upper())
         partes = list(agregados)
         if invalidos:
             partes.append(f"❌ No existe la opción {', '.join(invalidos)} en la lista actual.")
@@ -456,20 +489,27 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
             partes.append(f"📦 Total en carrito: {len(carrito)}. Escribe 'cotizar' para generar tu PDF.")
         return "\n".join(partes), None
 
+    if _FUERA_DE_TEMA.search(texto_n):
+        sesion["ofrecer_derivar"] = True
+        sesion["consulta_sin_resultado"] = texto[:200]
+        sesion["motivo_derivar"] = "consulta_fuera_de_tema"
+        return MENSAJE_FUERA_DE_TEMA, None
+
     resultados = buscar_productos(texto, LIMITE_RESULTADOS, empresa_id)
     if not resultados:
         sesion["ofrecer_derivar"] = True
         sesion["consulta_sin_resultado"] = texto[:200]
         return ("No encontré productos en el catálogo que coincidan con tu búsqueda.\n"
-                "¿Quieres que dejemos tu consulta para que una persona del equipo la revise? Responde 'sí' o 'no' "
+                "¿Quieres que dejemos tu consulta para que una persona del equipo la revise? Responde 'sí' o 'no', "
+                "o escribe tu nombre y un teléfono o correo para que te contacten "
                 "(no puedo asegurar que haya alguien disponible ahora)."), None
 
     opciones.clear()
     lineas = ["Encontré estas opciones:"]
     for idx, prod in enumerate(resultados, 1):
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
-        lineas.append(f"[{idx}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
-    lineas.append("👉 Escribe el número para agregar al carrito.")
+        lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
+    lineas.append("👉 Escribe la letra (a, b, c…) o toca + para agregar al carrito.")
     return "\n".join(lineas), None
 
 

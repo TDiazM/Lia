@@ -121,6 +121,38 @@ class TestChatbot(BaseTest):
         self.assertIn("Agregado", self.chat("1"))
         self.assertIn("Cotización generada", self.chat("cotizar"))
 
+    def test_opciones_con_letras_y_seleccion_por_letra(self):
+        r = self.chat("cera")
+        self.assertIn("[a] ", r)
+        self.assertNotIn("[1]", r)
+        self.assertIn("Agregado", self.chat("a"))
+        self.assertIn("Agregado", self.chat("la b"))
+        self.assertIn("Total en carrito", self.chat("a y b"))
+
+    def test_letra_fuera_de_la_lista(self):
+        self.chat("cera premium")
+        self.assertIn("No existe la opción E", self.chat("e"))
+
+    def test_palabras_normales_no_se_toman_como_letras(self):
+        self.chat("cera")
+        self.assertNotIn("Agregado", self.chat("dead"))
+
+    def test_pregunta_fuera_de_tema_ofrece_persona_y_la_registra(self):
+        for pregunta in ("¿Qué clima hace hoy?", "qué día es mañana", "qué hora es"):
+            r = self.chat(pregunta, sesion="ft_" + str(abs(hash(pregunta))))
+            self.assertIn("una persona del equipo", r)
+        self.chat("si", sesion="ft_" + str(abs(hash("qué hora es"))))
+        items = derivaciones.listar(1, {})["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["motivo"], "consulta_fuera_de_tema")
+
+    def test_fuera_de_tema_con_telefono_directo(self):
+        self.chat("cómo estará el clima mañana", sesion="ft1")
+        r = self.chat("Juan Pérez +56 9 1234 5678", sesion="ft1")
+        self.assertIn("contacto", r)
+        d = derivaciones.listar(1, {})["items"][0]
+        self.assertEqual(d["contacto_telefono"], "+56 9 1234 5678")
+
 
 if __name__ == "__main__":
     unittest.main()

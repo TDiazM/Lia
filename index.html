@@ -636,10 +636,10 @@
         // Convierte la respuesta del servidor en HTML seguro, con botones "Agregar" por cada [n]
         function respuestaAHtml(texto, pdfUrl) {
             const lineas = String(texto).split('\n').map(linea => {
-                const m = linea.match(/^\[(\d+)\]\s*(.*)$/);
+                const m = linea.match(/^\[(\d+|[a-z])\]\s*(.*)$/);
                 if (m) {
                     return `<div class="flex items-start gap-2 my-1">
-                        <button type="button" data-num="${m[1]}" class="btn-agregar shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-terracotta-500 hover:bg-terracotta-600 text-cream-100">+ ${m[1]}</button>
+                        <button type="button" data-num="${m[1]}" class="btn-agregar shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-terracotta-500 hover:bg-terracotta-600 text-cream-100">+ ${m[1].toUpperCase()}</button>
                         <span>${escapeHtml(m[2])}</span></div>`;
                 }
                 return escapeHtml(linea);

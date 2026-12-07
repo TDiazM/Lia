@@ -89,8 +89,11 @@
   #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:80;display:grid;gap:6px}
   #toast div{background:var(--forest-950);color:var(--cream-50);padding:10px 16px;border-radius:12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   #toast div.err{background:var(--terra-600)}
-  .enlaces{font-size:12px;margin:14px 6px 0;opacity:.85}
-  .enlaces a{color:var(--mint-200)}
+  .enlaces{margin:14px 0 0;display:grid;gap:6px}
+  .enlaces a{display:block;text-align:center;text-decoration:none;color:var(--cream-50);font-size:13px;font-weight:600;padding:9px 12px;border-radius:10px;
+             border:1px solid rgba(205,226,199,.35);background:rgba(255,255,255,.06);transition:background .2s}
+  .enlaces a:hover{background:rgba(255,255,255,.16)}
+  .enlaces a:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
   .sesion-box{border:2px solid #e0584a;background:rgba(224,88,74,.18);border-radius:12px;padding:8px;margin:0 0 14px;display:grid;gap:6px}
   .sesion-box .quien-s{font-size:11px;opacity:.9;margin:0 2px 2px;word-break:break-word}
   .sesion-box button{background:#e0584a;color:#fff;border:0;border-radius:8px;font:inherit;font-size:13px;font-weight:700;padding:8px 10px;cursor:pointer;width:100%}
@@ -1064,7 +1067,7 @@
     var en = ['<a href="/chatbot">Chatbot de demostración</a>'];
     if (admin) en.unshift('<a href="/admin">Panel de plataforma</a>');
     if (ctx.usuario.rol === 'cliente' || admin) en.unshift('<a href="/cliente">Panel del cliente</a>');
-    $('enlaces').innerHTML = en.join('<br>');
+    $('enlaces').innerHTML = en.join('');
   }
   function formClave(forzado) {
     var m = modal(forzado === true ? 'Define tu contraseña' : 'Cambiar contraseña', (forzado === true ? '<div class="nota">Ingresaste con una contraseña temporal. Debes definir una nueva para continuar.</div>' : '') +

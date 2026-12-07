@@ -66,9 +66,14 @@
   @media (max-width:520px){dl{grid-template-columns:1fr}.wrap{padding:16px 12px 48px}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
-  .userbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
+  .userbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--mint-200)}
   .userbar .quien{font-size:13px;color:rgba(40,54,39,.75)}
   .userbar .quien b{color:var(--forest-950)}
+  @media (max-width:640px){
+    .userbar{flex-direction:column;align-items:stretch;gap:10px}
+    .userbar .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+    .userbar .btn,.userbar .btn.grande{justify-content:center;text-align:center;font-size:12px;padding:10px 4px;border-radius:10px}
+  }
   .btn.grande{font-size:14px;padding:9px 18px;border-radius:12px}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
   .chip{border:1px solid var(--mint-200);background:#fff;color:var(--forest-900);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;cursor:pointer;transition:background .2s}
@@ -82,9 +87,9 @@
 </head>
 <body>
 <div class="wrap">
+  <div class="userbar" id="userbar"></div>
   <h1>Panel de <span>administración</span></h1>
   <p class="sub">Solicitudes de quienes quieren contratar la plataforma y estado del servicio.</p>
-  <div class="userbar" id="userbar"></div>
   <div class="tabs" role="tablist" id="tabs"></div>
   <main id="vista" aria-live="polite"></main>
 </div>
