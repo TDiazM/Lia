@@ -351,6 +351,15 @@ _FUERA_DE_TEMA = re.compile(
     r"receta|traduce|traduccion|capital de|presidente|"
     r"cuanto es \d)\b"
 )
+# Pedidos de enviar la cotización por correo / WhatsApp: el chat solo la entrega como PDF descargable
+_PIDE_ENVIO = re.compile(r"\b(mand\w*|envi\w*|reenvi\w*|compart\w*|pasar\w*)\b")
+_MEDIO_ENVIO = re.compile(r"\b(correo|mail|email|e mail|whatsapp|wasap|wsp|mensaje|celular|telefono)\b")
+MENSAJE_ENVIO = (
+    "Por ahora no puedo enviar la cotización por correo desde el chat. 📄\n"
+    "Puedes escribir 'cotizar' y descargar tu PDF aquí mismo, para guardarlo o reenviarlo tú.\n"
+    "Si quieres que una persona del equipo te la envíe, responde 'sí' o escribe tu nombre y un correo o teléfono "
+    "(no puedo asegurar que haya alguien disponible ahora)."
+)
 MENSAJE_FUERA_DE_TEMA = (
     "Eso no lo tengo en mi información: solo puedo ayudarte con productos, cotizaciones y pedidos. 🙂\n"
     "¿Quieres que una persona del equipo te ayude con tu consulta? Responde 'sí' o 'no', "
@@ -433,7 +442,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
     if sesion.pop("ofrecer_derivar", None) is not None:
         consulta = sesion.pop("consulta_sin_resultado", "")
         motivo = sesion.pop("motivo_derivar", "producto_no_encontrado")
-        detalle = f"Consulta: {consulta}" if motivo == "consulta_fuera_de_tema" else f"Producto buscado: {consulta}"
+        detalle = f"Producto buscado: {consulta}" if motivo == "producto_no_encontrado" else f"Consulta: {consulta}"
         contacto = _contacto_desde_texto(texto)
         if contacto:                      # dejó su teléfono o correo en vez de responder sí/no
             return _derivar(session_id, empresa_id, motivo, detalle, sesion, contacto), None
@@ -457,9 +466,15 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         carrito.clear()
         return "🗑️ Carrito vaciado.", None
 
+    if _PIDE_ENVIO.search(texto_n) and _MEDIO_ENVIO.search(texto_n):
+        sesion["ofrecer_derivar"] = True
+        sesion["consulta_sin_resultado"] = texto[:200]
+        sesion["motivo_derivar"] = "envio_cotizacion"
+        return MENSAJE_ENVIO, None
+
     if any(p.startswith("cotiz") or p == "pdf" for p in palabras):
         if not carrito:
-            return "⚠️ Tu carrito está vacío. Busca un producto y escribe su número para agregarlo.", None
+            return "⚠️ Tu carrito está vacío. Busca un producto y escribe su letra (a, b, c…) para agregarlo.", None
         archivo = generar_pdf_cotizacion(carrito, session_id, None if empresa_id == 1 else (empresas.obtener(empresa_id) or {}).get('nombre'))
         cantidad = len(carrito)
         total = sum(p["precio"] for p in carrito)

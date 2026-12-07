@@ -153,6 +153,18 @@ class TestChatbot(BaseTest):
         d = derivaciones.listar(1, {})["items"][0]
         self.assertEqual(d["contacto_telefono"], "+56 9 1234 5678")
 
+    def test_pedir_envio_por_correo_no_busca_productos(self):
+        for frase in ("puedes mandarla por correo?", "envíame la cotización por email", "mándamela por whatsapp"):
+            r = self.chat(frase, sesion="env_" + str(abs(hash(frase))))
+            self.assertIn("no puedo enviar la cotización", r)
+            self.assertNotIn("Encontré estas opciones", r)
+        self.chat("ana@correo.cl", sesion="env_" + str(abs(hash("puedes mandarla por correo?"))))
+        d = derivaciones.listar(1, {})["items"][0]
+        self.assertEqual(d["motivo"], "envio_cotizacion")
+
+    def test_buscar_producto_con_palabra_pasar_no_se_confunde(self):
+        self.assertIn("Cera Premium", self.chat("cera premium"))
+
 
 if __name__ == "__main__":
     unittest.main()

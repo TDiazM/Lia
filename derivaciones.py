@@ -27,6 +27,7 @@ CANALES = ("web", "totem")
 MOTIVOS = {
     "usuario_solicita_persona": "El usuario pidió hablar con una persona",
     "producto_no_encontrado": "No se encontró el producto buscado",
+    "envio_cotizacion": "Pidió que le envíen la cotización",
     "consulta_fuera_de_tema": "Consulta fuera del catálogo (clima, fecha, otros temas)",
     "consulta_especializada": "Consulta que requiere atención especializada",
     "sin_informacion": "El asistente no tiene información suficiente",
