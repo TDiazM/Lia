@@ -16,7 +16,7 @@ a:focus-visible,button:focus-visible{outline:3px solid var(--terra);outline-offs
 
 /* cabecera */
 header{border-bottom:1px solid #eee;background:#fff;position:sticky;top:var(--pits-nav-h,0px);z-index:20}
-.cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
+.cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
 .logo{font-weight:800;font-size:20px;letter-spacing:.06em;color:var(--f950)}
 .logo span{color:var(--terra)}
 nav{display:flex;gap:6px;flex-wrap:wrap}
@@ -24,34 +24,50 @@ nav a{color:var(--f950);text-decoration:none;font-size:14px;font-weight:600;padd
 nav a:hover{background:var(--mint-l)}
 
 /* portada */
-.hero{background:linear-gradient(135deg,#283627 0%,#3f533e 55%,#5e7a5d 100%);color:var(--cream);padding:72px 0 64px}
-.hero-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:40px;align-items:center}
-.etiqueta{display:inline-block;background:rgba(205,226,199,.16);color:var(--mint);border:1px solid rgba(205,226,199,.35);padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px}
-.hero h1{margin:0 0 14px;font-size:clamp(30px,5vw,48px);line-height:1.1;letter-spacing:-.02em}
+.hero{background:radial-gradient(1200px 500px at 85% 10%,rgba(111,160,116,.28),transparent 60%),linear-gradient(135deg,#283627 0%,#3f533e 60%,#4b6449 100%);color:var(--cream);padding:64px 0 0;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;padding-bottom:56px}
+.etiqueta{display:inline-flex;align-items:center;gap:8px;background:rgba(205,226,199,.14);color:var(--mint);border:1px solid rgba(205,226,199,.3);padding:6px 14px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:18px}
+.etiqueta::before{content:"";width:8px;height:8px;border-radius:50%;background:#7fd28a;box-shadow:0 0 0 4px rgba(127,210,138,.25)}
+.hero h1{margin:0 0 16px;font-size:clamp(30px,4.6vw,46px);line-height:1.12;letter-spacing:-.02em}
 .hero h1 span{color:#f0b9ad}
-.hero p{margin:0 0 26px;max-width:540px;font-size:17px;opacity:.92}
+.hero p.lead{margin:0 0 28px;max-width:500px;font-size:17px;color:rgba(250,247,238,.88)}
 .botones{display:flex;gap:12px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font:inherit;font-weight:700;padding:13px 22px;border-radius:12px;border:2px solid transparent;cursor:pointer;transition:background .2s,transform .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font:inherit;font-weight:700;padding:14px 24px;border-radius:12px;border:2px solid transparent;cursor:pointer;transition:background .2s,transform .15s}
 .btn:active{transform:scale(.98)}
-.btn.principal{background:var(--terra);color:#fff}
+.btn.principal{background:var(--terra);color:#fff;box-shadow:0 8px 20px rgba(201,121,106,.35)}
 .btn.principal:hover{background:var(--terra-d)}
-.btn.claro{background:transparent;color:var(--cream);border-color:rgba(250,247,238,.5)}
+.btn.claro{background:transparent;color:var(--cream);border-color:rgba(250,247,238,.45)}
 .btn.claro:hover{background:rgba(250,247,238,.12)}
-.tarjeta-chat{background:rgba(250,247,238,.97);color:#1f2a1e;border-radius:18px;padding:16px;box-shadow:0 24px 50px rgba(0,0,0,.28)}
-.tarjeta-chat .t{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--f800);margin-bottom:10px}
-.burb{padding:9px 12px;border-radius:12px;font-size:14px;margin-bottom:8px;max-width:92%}
-.burb.u{background:var(--f950);color:#fff;margin-left:auto;border-top-right-radius:4px}
-.burb.b{background:#fff;border:1px solid var(--linea);border-top-left-radius:4px}
-.burb .op{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px}
-.burb .op i{font-style:normal;background:var(--terra);color:#fff;font-size:11px;font-weight:700;border-radius:7px;padding:3px 8px}
 
-/* beneficios */
-.beneficios{margin-top:-30px;position:relative;z-index:2}
-.ben-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.ben{background:#fff;border:1px solid var(--linea);border-radius:16px;padding:18px;box-shadow:0 10px 26px rgba(40,54,39,.08)}
-.ben b{display:block;font-size:15px;margin-bottom:4px}
-.ben span{font-size:14px;color:#4b5a49}
-.ico{width:38px;height:38px;border-radius:11px;background:var(--mint-l);color:var(--f800);display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:10px}
+/* ventana de chat de ejemplo (igual a la real) */
+.demo-wrap{display:flex;justify-content:center}
+.ventana{width:min(360px,100%);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.08);border:1px solid #e5e0cf;color:#1f2a1e;transform:rotate(1.2deg)}
+.v-cab{background:var(--f950);color:#fff;padding:12px 14px;display:flex;align-items:center;justify-content:space-between}
+.v-cab strong{font-size:14px;display:block}
+.v-cab small{font-size:11px;opacity:.85}
+.v-cab i{font-style:normal;font-size:20px;opacity:.9}
+.v-msgs{background:var(--cream);padding:12px;display:flex;flex-direction:column;gap:8px;min-height:250px}
+.m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:13px;line-height:1.45}
+.m.bot{background:#fff;border:1px solid #ebdcb4;border-top-left-radius:4px;align-self:flex-start}
+.m.user{background:var(--f950);color:#fff;border-top-right-radius:4px;align-self:flex-end}
+.fila{display:flex;gap:8px;align-items:flex-start;margin:6px 0 0}
+.fila b{flex:none;background:var(--terra);color:#fff;border-radius:8px;padding:3px 9px;font-size:12px;font-weight:600}
+.fila span{font-size:12.5px}
+.v-chips{display:flex;gap:6px;padding:8px 12px 0;background:var(--cream);flex-wrap:wrap}
+.v-chips span{border:1px solid var(--mint);background:#fff;border-radius:999px;padding:4px 10px;font-size:11.5px}
+.v-chips span.f{background:var(--terra);border-color:var(--terra);color:#fff;font-weight:600}
+.v-form{display:flex;gap:8px;padding:10px 12px;background:var(--cream);border-top:1px solid #ebdcb4}
+.v-form div{flex:1;border:1px solid #cdbf93;border-radius:10px;padding:8px 10px;font-size:13px;color:#8a8f87;background:#fff}
+.v-form b{background:var(--f950);color:#fff;border-radius:10px;padding:8px 13px;font-size:13px}
+
+/* franja de ventajas dentro de la portada */
+.ventajas{border-top:1px solid rgba(205,226,199,.22);background:rgba(20,30,20,.28)}
+.ven-grid{display:grid;grid-template-columns:repeat(3,1fr)}
+.ven{display:flex;gap:14px;align-items:flex-start;padding:22px 24px}
+.ven + .ven{border-left:1px solid rgba(205,226,199,.18)}
+.ico{flex:none;width:42px;height:42px;border-radius:12px;background:rgba(205,226,199,.16);color:var(--mint);display:flex;align-items:center;justify-content:center;font-size:20px}
+.ven b{display:block;font-size:15px;margin-bottom:2px}
+.ven span{font-size:13.5px;color:rgba(250,247,238,.78)}
 
 /* secciones */
 section.bloque{padding:56px 0 8px}
@@ -97,17 +113,20 @@ details p{margin:0;padding:0 18px 16px;color:#4b5a49;font-size:15px}
 footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px;text-align:center}
 
 @media (max-width:860px){
-  .hero{padding:44px 0 56px}
-  .hero-grid{grid-template-columns:1fr;gap:28px}
-  .ben-grid,.pasos{grid-template-columns:1fr}
-  .beneficios{margin-top:-24px}
+  .hero{padding:40px 0 0}
+  .hero-grid{grid-template-columns:1fr;gap:30px;padding-bottom:36px}
+  .pasos{grid-template-columns:1fr}
+  .ven-grid{grid-template-columns:1fr}
+  .ven + .ven{border-left:0;border-top:1px solid rgba(205,226,199,.18)}
+  .ven{padding:16px 6px}
+  .ventana{transform:none}
 }
 @media (max-width:560px){
   .contenedor{padding:0 14px}
-  .cab{flex-direction:column;align-items:flex-start;gap:6px;padding:10px 0}
+  .cab{flex-direction:column;align-items:flex-start;gap:6px;padding-top:10px;padding-bottom:10px}
   nav{overflow-x:auto;flex-wrap:nowrap;width:100%;padding-bottom:4px}
   nav a{white-space:nowrap;padding:7px 11px}
-  .hero p{font-size:16px}
+  .hero p.lead{font-size:16px}
   .btn{width:100%}
   .grid{grid-template-columns:repeat(2,1fr);gap:12px}
   .prod{padding:10px}
@@ -138,34 +157,40 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
 <section class="hero">
   <div class="contenedor hero-grid">
     <div>
-      <span class="etiqueta">Detailing profesional</span>
-      <h1>Todo para el detailing de tu auto, <span>con tu cotización lista en minutos</span></h1>
-      <p>Cuéntale al asistente qué necesitas. Te muestra opciones reales con precio, arma tu lista y te entrega la cotización en PDF.</p>
+      <span class="etiqueta">Asistente de cotizaciones</span>
+      <h1>Encuentra lo que necesitas y <span>recibe tu cotización en minutos</span></h1>
+      <p class="lead">Dile al asistente qué buscas. Te muestra opciones con precio real, tú eliges con un toque y descargas tu cotización en PDF.</p>
       <div class="botones">
         <a class="btn principal" href="#productos">Ver productos</a>
-        <button class="btn claro" type="button" id="abrir-chat">Hablar con el asistente</button>
+        <button class="btn claro" type="button" id="abrir-chat">Probar el asistente</button>
       </div>
     </div>
-    <div class="tarjeta-chat" aria-hidden="true">
-      <div class="t">Así conversa el asistente</div>
-      <div class="burb u">necesito shampoo</div>
-      <div class="burb b">Encontré estas opciones:
-        <div class="op"><i>+ A</i> Shampoo Automotriz Concentrado</div>
-        <div class="op"><i>+ B</i> Shampoo pH Neutro 500 ml</div>
+    <div class="demo-wrap" aria-hidden="true">
+      <div class="ventana">
+        <div class="v-cab"><div><strong>Asistente de cotizaciones</strong><small>En línea</small></div><i>×</i></div>
+        <div class="v-msgs">
+          <div class="m user">necesito un shampoo</div>
+          <div class="m bot">Encontré estas opciones:
+            <div class="fila"><b>+ A</b><span>Shampoo Automotriz Concentrado 1,5 L - $22.990</span></div>
+            <div class="fila"><b>+ B</b><span>Shampoo pH Neutro 500 ml - $5.990</span></div>
+            <div style="margin-top:8px;font-size:12.5px">👉 Escribe la letra o toca + para agregar al carrito.</div>
+          </div>
+          <div class="m user">a</div>
+          <div class="m bot">🛒 Agregado. Escribe «cotizar» para generar tu PDF.</div>
+        </div>
+        <div class="v-chips"><span>shampoo</span><span>cera</span><span>carrito</span><span class="f">📄 Cotizar (PDF)</span></div>
+        <div class="v-form"><div>Escribe un producto…</div><b>Enviar</b></div>
       </div>
-      <div class="burb u">a</div>
-      <div class="burb b">🛒 Agregado. Escribe «cotizar» para tu PDF.</div>
+    </div>
+  </div>
+  <div class="ventajas">
+    <div class="contenedor ven-grid">
+      <div class="ven"><div class="ico" aria-hidden="true">🏷️</div><div><b>Precios del catálogo real</b><span>Responde con los precios y el stock de la tienda, sin inventar datos.</span></div></div>
+      <div class="ven"><div class="ico" aria-hidden="true">📄</div><div><b>Cotización en PDF</b><span>Agrega productos con un toque y descárgala al instante.</span></div></div>
+      <div class="ven"><div class="ico" aria-hidden="true">🤝</div><div><b>Una persona cuando la necesites</b><span>Deja tu teléfono o correo y el equipo te contacta.</span></div></div>
     </div>
   </div>
 </section>
-
-<div class="beneficios">
-  <div class="contenedor ben-grid">
-    <div class="ben"><div class="ico" aria-hidden="true">🏷️</div><b>Precios del catálogo real</b><span>El asistente responde con los precios y el stock que tiene la tienda, sin inventar datos.</span></div>
-    <div class="ben"><div class="ico" aria-hidden="true">📄</div><b>Cotización en PDF</b><span>Agrega productos con un toque y descarga tu cotización al instante.</span></div>
-    <div class="ben"><div class="ico" aria-hidden="true">🤝</div><b>Una persona cuando la necesites</b><span>Si el asistente no puede ayudarte, deja tu teléfono o correo y el equipo te contacta.</span></div>
-  </div>
-</div>
 
 <section class="bloque">
   <div class="contenedor">
