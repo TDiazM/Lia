@@ -154,7 +154,8 @@ class TestChatbot(BaseTest):
         self.assertEqual(d["contacto_telefono"], "+56 9 1234 5678")
 
     def test_pedir_envio_por_correo_no_busca_productos(self):
-        for frase in ("puedes mandarla por correo?", "envíame la cotización por email", "mándamela por whatsapp"):
+        for frase in ("puedes mandarla por correo?", "envíame la cotización por email", "mándamela por whatsapp",
+                      "quiero la cotizacion por correo", "la quiero por correo", "al correo por favor"):
             r = self.chat(frase, sesion="env_" + str(abs(hash(frase))))
             self.assertIn("no puedo enviar la cotización", r)
             self.assertNotIn("Encontré estas opciones", r)

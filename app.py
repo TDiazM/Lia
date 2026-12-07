@@ -354,6 +354,7 @@ _FUERA_DE_TEMA = re.compile(
 # Pedidos de enviar la cotización por correo / WhatsApp: el chat solo la entrega como PDF descargable
 _PIDE_ENVIO = re.compile(r"\b(mand\w*|envi\w*|reenvi\w*|compart\w*|pasar\w*)\b")
 _MEDIO_ENVIO = re.compile(r"\b(correo|mail|email|e mail|whatsapp|wasap|wsp|mensaje|celular|telefono)\b")
+_POR_MEDIO = re.compile(r"\b(?:por|al|a mi|via|en)\s+(?:el\s+|mi\s+)?(?:correo|mail|email|e mail|whatsapp|wasap|wsp)\b")
 MENSAJE_ENVIO = (
     "Por ahora no puedo enviar la cotización por correo desde el chat. 📄\n"
     "Puedes escribir 'cotizar' y descargar tu PDF aquí mismo, para guardarlo o reenviarlo tú.\n"
@@ -466,7 +467,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         carrito.clear()
         return "🗑️ Carrito vaciado.", None
 
-    if _PIDE_ENVIO.search(texto_n) and _MEDIO_ENVIO.search(texto_n):
+    if _POR_MEDIO.search(texto_n) or (_PIDE_ENVIO.search(texto_n) and _MEDIO_ENVIO.search(texto_n)):
         sesion["ofrecer_derivar"] = True
         sesion["consulta_sin_resultado"] = texto[:200]
         sesion["motivo_derivar"] = "envio_cotizacion"
