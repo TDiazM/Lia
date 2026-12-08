@@ -36,6 +36,7 @@ WIDGET_PATH = os.path.join(BASE_DIR, "widget.js")
 DEMO_PATH = os.path.join(BASE_DIR, "demo-tienda.html")
 WHATSAPP_PATH = os.path.join(BASE_DIR, "whatsapp.html")
 NAV_PATH = os.path.join(BASE_DIR, "nav.js")
+CUENTA_PATH = os.path.join(BASE_DIR, "cuenta.js")
 LOGIN_PATH = os.path.join(BASE_DIR, "login.html")
 ADMIN_PATH = os.path.join(BASE_DIR, "admin.html")
 CLIENTE_PATH = os.path.join(BASE_DIR, "cliente.html")
@@ -358,18 +359,15 @@ _POR_MEDIO = re.compile(r"\b(?:por|al|a mi|via|en)\s+(?:el\s+|mi\s+)?(?:correo|m
 MENSAJE_ENVIO = (
     "Por ahora no puedo enviar la cotización por correo desde el chat. 📄\n"
     "Puedes escribir 'cotizar' y descargar tu PDF aquí mismo, para guardarlo o reenviarlo tú.\n"
-    "Si quieres que una persona del equipo te la envíe, responde 'sí' o escribe tu nombre y un correo o teléfono "
-    "(no puedo asegurar que haya alguien disponible ahora)."
+    "Si quieres que una persona del equipo te la envíe, responde 'sí' o escribe tu nombre y un correo o teléfono."
 )
 MENSAJE_FUERA_DE_TEMA = (
     "Eso no lo tengo en mi información: solo puedo ayudarte con productos, cotizaciones y pedidos. 🙂\n"
     "¿Quieres que una persona del equipo te ayude con tu consulta? Responde 'sí' o 'no', "
-    "o escribe directamente tu nombre y un teléfono o correo para que te contacten "
-    "(no puedo asegurar que haya alguien disponible ahora)."
+    "o escribe directamente tu nombre y un teléfono o correo para que te contacten."
 )
 MENSAJE_DERIVADA = (
-    "📨 Registré tu solicitud para que una persona del equipo la revise. Quedó pendiente: "
-    "no puedo confirmar que haya alguien disponible ahora ni cuándo te responderán.\n"
+    "📨 Registré tu solicitud para que una persona del equipo la revise. Quedó pendiente de revisión.\n"
     "Si quieres, escribe tu nombre y un teléfono o correo para que puedan contactarte. "
     "Mientras tanto puedo seguir ayudándote a buscar productos."
 )
@@ -389,7 +387,7 @@ def _derivar(session_id: str, empresa_id: int, motivo: str, detalle: str, sesion
     sesion["esperando_contacto"] = not (contacto and any(contacto.values()))
     if r.get("ya_existia") and not contacto:
         return "Tu solicitud ya está registrada y pendiente de revisión por el equipo. Si quieres, escribe tu nombre y un teléfono o correo."
-    return MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará; no puedo asegurar cuándo."
+    return MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará."
 
 
 def _contacto_desde_texto(texto: str):
@@ -517,8 +515,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         sesion["consulta_sin_resultado"] = texto[:200]
         return ("No encontré productos en el catálogo que coincidan con tu búsqueda.\n"
                 "¿Quieres que dejemos tu consulta para que una persona del equipo la revise? Responde 'sí' o 'no', "
-                "o escribe tu nombre y un teléfono o correo para que te contacten "
-                "(no puedo asegurar que haya alguien disponible ahora)."), None
+                "o escribe tu nombre y un teléfono o correo para que te contacten."), None
 
     opciones.clear()
     lineas = ["Encontré estas opciones:"]
@@ -648,6 +645,14 @@ def nav_js():
     if not os.path.isfile(NAV_PATH):
         raise HTTPException(status_code=404, detail="nav.js no encontrado")
     return FileResponse(NAV_PATH, media_type="application/javascript")
+
+
+@app.get("/cuenta.js")
+def cuenta_js():
+    """Menú de cuenta (nombre, cargo, cambiar contraseña, cerrar sesión) compartido por los paneles."""
+    if not os.path.isfile(CUENTA_PATH):
+        raise HTTPException(status_code=404, detail="cuenta.js no encontrado")
+    return FileResponse(CUENTA_PATH, media_type="application/javascript")
 
 
 def _pagina_totem(nombre: str):

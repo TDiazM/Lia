@@ -296,7 +296,7 @@ def listar_movimientos(empresa_id: int, filtros: dict) -> dict:
             raise ErrorNegocio("Tipo de movimiento no válido.")
         donde.append("m.tipo = ?")
         params.append(tipo)
-    desde, hasta = base.fecha_iso(filtros.get("desde"), "Desde"), base.fecha_iso(filtros.get("hasta"), "Hasta")
+    desde, hasta = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
     if desde:
         donde.append("substr(m.creado,1,10) >= ?")
         params.append(desde)
@@ -547,7 +547,7 @@ def detalle_venta(empresa_id: int, venta_id: int) -> dict:
 
 def listar_ventas(empresa_id: int, filtros: dict) -> dict:
     donde, params = ["v.empresa_id = ?"], [empresa_id]
-    desde, hasta = base.fecha_iso(filtros.get("desde"), "Desde"), base.fecha_iso(filtros.get("hasta"), "Hasta")
+    desde, hasta = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
     if desde:
         donde.append("substr(v.creada,1,10) >= ?")
         params.append(desde)
@@ -703,7 +703,7 @@ def reporte_caja(empresa_id: int, caja_id: int) -> dict:
 def historial_cierres(empresa_id: int, filtros: dict = None) -> list:
     filtros = filtros or {}
     donde, params = ["empresa_id=?", "estado='cerrada'"], [empresa_id]
-    desde, hasta = base.fecha_iso(filtros.get("desde"), "Desde"), base.fecha_iso(filtros.get("hasta"), "Hasta")
+    desde, hasta = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
     if desde:
         donde.append("fecha >= ?")
         params.append(desde)

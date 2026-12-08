@@ -324,7 +324,7 @@ def registrar_rutas(app):
         u = usuario_actual(request)
         if u is None:
             raise HTTPException(status_code=401, detail="Sin sesión")
-        return {"usuario": u["usuario"], "rol": u["rol"], "debe_cambiar_clave": u["debe_cambiar_clave"]}
+        return {"usuario": u["usuario"], "nombre": u["nombre"], "rol": u["rol"], "debe_cambiar_clave": u["debe_cambiar_clave"]}
 
     @app.post("/api/auth/cambiar-clave")
     def api_cambiar_clave(data: CambioClaveEntrada, request: Request):

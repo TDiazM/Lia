@@ -33,10 +33,10 @@ MAX_FILAS_EXPORTAR = 20000
 
 
 def _periodo(filtros: dict):
-    hasta = base.fecha_iso(filtros.get("hasta"), "Hasta") or base.hoy()
-    desde = base.fecha_iso(filtros.get("desde"), "Desde") or (base.ahora() - timedelta(days=29)).strftime("%Y-%m-%d")
-    if desde > hasta:
-        raise ErrorNegocio("La fecha «Desde» no puede ser posterior a «Hasta».")
+    """Período consultado. Sin fechas: últimos 30 días hasta hoy. Con solo «Hasta»: los 30 días que terminan ese día."""
+    d, h = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
+    hasta = h or base.hoy()
+    desde = d or (datetime.strptime(hasta, "%Y-%m-%d") - timedelta(days=29)).strftime("%Y-%m-%d")
     if (datetime.strptime(hasta, "%Y-%m-%d") - datetime.strptime(desde, "%Y-%m-%d")).days > 800:
         raise ErrorNegocio("El período no puede superar 800 días.")
     return desde, hasta

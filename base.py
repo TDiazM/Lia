@@ -148,6 +148,20 @@ def fecha_iso(valor, nombre: str = "Fecha"):
     return v
 
 
+def rango_fechas(desde, hasta):
+    """Valida un par de fechas de consulta histórica (AAAA-MM-DD, vacío = sin límite).
+    No se aceptan fechas posteriores a hoy (hora de Chile) ni un «Desde» posterior al «Hasta»."""
+    d, h = fecha_iso(desde, "Desde"), fecha_iso(hasta, "Hasta")
+    hoy_ = hoy()
+    if d and d > hoy_:
+        raise ErrorNegocio(f"«Desde»: no se pueden consultar fechas futuras (hoy es {hoy_[8:]}/{hoy_[5:7]}/{hoy_[:4]}).")
+    if h and h > hoy_:
+        raise ErrorNegocio(f"«Hasta»: no se pueden consultar fechas futuras (hoy es {hoy_[8:]}/{hoy_[5:7]}/{hoy_[:4]}).")
+    if d and h and d > h:
+        raise ErrorNegocio("La fecha «Desde» no puede ser posterior a «Hasta».")
+    return d, h
+
+
 def lista_json(valor) -> list:
     try:
         r = json.loads(valor or "[]")

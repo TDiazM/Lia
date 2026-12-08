@@ -241,11 +241,11 @@ def supervision() -> list:
                 for e in c.execute("SELECT id, codigo, nombre, activa FROM empresas ORDER BY id").fetchall()]
 
 
-def atencion_por_empresa(filtros: dict) -> list:
+def atencion_por_empresa(filtros: dict) -> dict:
     """Uso del servicio de atención por empresa, solo con cifras (canales, estados, asignación). Sin conversaciones, contactos ni ventas."""
     import derivaciones
     import reportes
-    desde, hasta = str(filtros.get("desde") or "") or None, str(filtros.get("hasta") or "") or None
+    desde, hasta = reportes._periodo(filtros)          # valida las fechas; sin fechas = últimos 30 días (igual para chatbot y solicitudes)
     with lectura() as c:
         filas = c.execute("SELECT id, codigo, nombre, activa FROM empresas ORDER BY nombre").fetchall()
         lista = [(f, modulos_activos(c, f["id"])) for f in filas]
@@ -260,7 +260,7 @@ def atencion_por_empresa(filtros: dict) -> list:
             "chatbot": {"consultas": rep["consultas"], "conversaciones": rep["conversaciones"], "por_canal": rep["por_canal"]},
             "derivaciones": {"total": der["total"], "pendientes": der["pendientes"], "por_canal_estado": der["por_canal_estado"], "asignacion": der["asignacion"]},
         })
-    return salida
+    return {"periodo": {"desde": desde, "hasta": hasta}, "empresas": salida}
 
 
 def actividad(filtros: dict, empresa_id=None, solo_plataforma: bool = False) -> dict:
@@ -281,7 +281,7 @@ def actividad(filtros: dict, empresa_id=None, solo_plataforma: bool = False) -> 
     if accion:
         donde.append("a.accion LIKE ? ESCAPE '\\'")
         params.append(accion.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    desde, hasta = base.fecha_iso(filtros.get("desde"), "Desde"), base.fecha_iso(filtros.get("hasta"), "Hasta")
+    desde, hasta = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
     if desde:
         donde.append("substr(a.creado,1,10) >= ?")
         params.append(desde)

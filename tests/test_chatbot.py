@@ -55,7 +55,9 @@ class TestChatbot(BaseTest):
 
     def test_pedir_persona_crea_solicitud_sin_prometer_disponibilidad(self):
         r = self.chat("quiero hablar con una persona")
-        self.assertIn("no puedo confirmar", r)
+        self.assertIn("pendiente de revisión", r)
+        self.assertNotIn("no puedo asegurar", r.lower())
+        self.assertNotIn("no puedo confirmar", r.lower())
         lista = derivaciones.listar(1, {})["items"]
         self.assertEqual(len(lista), 1)
         self.assertEqual(lista[0]["canal"], "web")

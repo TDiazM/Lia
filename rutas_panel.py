@@ -483,7 +483,7 @@ def registrar(app):
     @api
     def plataforma_atencion(request: Request):
         _contexto(request, "plataforma.ver")
-        return {"empresas": empresas.atencion_por_empresa(_q(request))}
+        return empresas.atencion_por_empresa(_q(request))
 
     @app.get(P + "/actividad")
     @api

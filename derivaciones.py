@@ -137,7 +137,7 @@ def listar(empresa_id: int, filtros: dict) -> dict:
     elif asignado:
         donde.append("d.asignado_id = ?")
         params.append(entero(asignado, "Trabajador", 1, 10 ** 12))
-    desde, hasta = base.fecha_iso(filtros.get("desde"), "Desde"), base.fecha_iso(filtros.get("hasta"), "Hasta")
+    desde, hasta = base.rango_fechas(filtros.get("desde"), filtros.get("hasta"))
     if desde:
         donde.append("substr(d.creada,1,10) >= ?")
         params.append(desde)
@@ -236,7 +236,7 @@ def asignar(empresa_id: int, usuario: dict, did: int, trabajador_id, nota: str =
 
 
 def estadisticas(empresa_id: int, desde: str = None, hasta: str = None, detallado: bool = False) -> dict:
-    desde, hasta = base.fecha_iso(desde, "Desde"), base.fecha_iso(hasta, "Hasta")
+    desde, hasta = base.rango_fechas(desde, hasta)
     donde, params = ["d.empresa_id = ?"], [empresa_id]
     if desde:
         donde.append("substr(d.creada,1,10) >= ?")

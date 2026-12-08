@@ -311,5 +311,50 @@ class TestAislamientoPanelCliente(PlataformaBase):
         self.assertEqual(plataforma.resumen(0, 1)["conversaciones"]["total"], 1)
 
 
+class TestFechasHistoricas(PlataformaBase):
+    """Las consultas históricas no aceptan fechas futuras ni rangos al revés (también desde el servidor)."""
+
+    def test_rango_valido_y_hoy_aceptado(self):
+        hoy = base.hoy()
+        self.assertEqual(base.rango_fechas(hoy, hoy), (hoy, hoy))
+        self.assertEqual(base.rango_fechas("", None), (None, None))
+
+    def test_futuro_y_orden_rechazados(self):
+        from datetime import datetime, timedelta
+        manana = (datetime.strptime(base.hoy(), "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        with self.assertRaises(ErrorNegocio) as c:
+            base.rango_fechas("2020-01-01", manana)
+        self.assertIn("futuras", str(c.exception))
+        with self.assertRaises(ErrorNegocio):
+            base.rango_fechas(manana, None)
+        with self.assertRaises(ErrorNegocio) as c:
+            base.rango_fechas("2024-05-10", "2024-05-01")
+        self.assertIn("posterior", str(c.exception))
+
+    def test_atencion_por_empresa_valida_y_devuelve_periodo(self):
+        from datetime import datetime, timedelta
+        manana = (datetime.strptime(base.hoy(), "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        with self.assertRaises(ErrorNegocio):
+            empresas.atencion_por_empresa({"desde": "2024-01-01", "hasta": manana})
+        with self.assertRaises(ErrorNegocio):
+            empresas.atencion_por_empresa({"desde": "2024-02-01", "hasta": "2024-01-01"})
+        r = empresas.atencion_por_empresa({})
+        self.assertEqual(r["periodo"]["hasta"], base.hoy())
+        self.assertIsInstance(r["empresas"], list)
+        solo_hasta = empresas.atencion_por_empresa({"hasta": "2024-03-31"})      # solo «Hasta» en el pasado: no debe fallar
+        self.assertEqual((solo_hasta["periodo"]["desde"], solo_hasta["periodo"]["hasta"]), ("2024-03-02", "2024-03-31"))
+
+    def test_otros_listados_rechazan_fechas_futuras(self):
+        import erp
+        import reportes
+        manana = "2999-01-01"
+        with self.assertRaises(ErrorNegocio):
+            reportes.generar([1], {"desde": "2024-01-01", "hasta": manana}, ("ventas",))
+        with self.assertRaises(ErrorNegocio):
+            erp.listar_movimientos(1, {"hasta": manana})
+        with self.assertRaises(ErrorNegocio):
+            derivaciones.listar(1, {"desde": manana})
+
+
 if __name__ == "__main__":
     unittest.main()
