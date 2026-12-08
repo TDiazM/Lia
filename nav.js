@@ -70,6 +70,7 @@
     host.id = 'pits-nav';
     var sh = host.attachShadow({ mode: 'open' });
     var cur = actual();
+    var enLogin = (location.pathname.replace(/\/+$/, '') === '/login');
     var enlaces = ITEMS.map(function (it) {
       return '<a href="' + it.href + '"' + (it.id === cur ? ' aria-current="page"' : '') +
         (it.nuevaPestana ? ' target="_blank" rel="noopener"' : '') + (it.sub ? ' class="sub"' : '') + '>' +
@@ -79,7 +80,7 @@
       '<style>' + CSS + '</style>' +
       '<nav class="barra" aria-label="Navegación PITS">' +
       '<a class="volver" href="/" title="Volver a la página principal"><span aria-hidden="true">←</span> Volver al inicio</a>' +
-      '<span class="sep"></span><span class="marca">PITS · DEMOS</span>' +
+      (enLogin ? '' : '<span class="sep"></span><span class="marca">PITS · DEMOS</span>') +   // en el inicio de sesión no se muestra el rótulo
       '<div class="enlaces" id="enl">' + enlaces + '</div>' +
       '<button type="button" class="burger" id="bur" aria-expanded="false" aria-controls="enl"><span aria-hidden="true">☰</span> Menú</button>' +
       '</nav>';
