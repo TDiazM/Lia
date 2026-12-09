@@ -749,8 +749,8 @@
   // ------------------------------------------------------------ CHATBOT
   function vChatbot() {
     var puedeCfg = tiene('chatbot.configurar');
-    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null)]).then(function (r) {
-      var conv = r[0].conversaciones, st = r[1], cfg = r[2];
+    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; })]).then(function (r) {
+      var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3];
       var h = '<h2>Chatbot</h2><p class="sub">Conversaciones del asistente en el chatbot web y el tótem. El asistente usa el catálogo y el stock actualizados del ERP.</p>';
       h += '<div class="grid kpis">' + kpi('Consultas (período)', num(st.chatbot.consultas)) + kpi('Conversaciones', num(st.chatbot.conversaciones)) + (st.derivaciones ? kpi('Solicitudes derivadas', st.derivaciones.total, st.derivaciones.pendientes + ' pendientes') : '') + '</div>';
       h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:16px"><div class="card"><b>Consultas por día</b>' + barras(st.chatbot.serie, 'periodo', 'consultas') + '</div><div class="card"><b>Distribución por canal</b>' + hbarras(st.chatbot.por_canal.map(function (x) { return { canal: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'canal', 'n') + '</div></div>';
@@ -763,6 +763,11 @@
         h += '<h3>Configuración del asistente</h3><div class="card"><form class="form2" id="cb-cfg"><label>Nombre del asistente<input id="cb-n" maxlength="60" value="' + esc(cfg.asistente_nombre) + '"></label><label>Color del chatbot (botón y encabezado del chat)<span class="row" style="gap:8px;flex-wrap:nowrap"><input type="color" id="cb-cp" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(cfg.asistente_color || '') ? cfg.asistente_color : '#5E7A5D') + '" style="width:56px;padding:2px;height:38px;flex:none"><input id="cb-c" maxlength="20" value="' + esc(cfg.asistente_color) + '" placeholder="#5E7A5D"></span></label>' +
           '<label style="grid-column:1/-1">Mensaje de bienvenida<textarea id="cb-b" rows="2" maxlength="300">' + esc(cfg.asistente_bienvenida) + '</textarea></label><div style="grid-column:1/-1"><div id="cb-m"></div><button class="btn" type="submit">Guardar configuración</button></div></form>' +
           '</div>';
+      }
+      if (sinResp) {
+        h += '<h3>Preguntas sin respuesta</h3><div class="card"><p class="sub" style="margin:0 0 10px">Lo que los clientes buscaron y el asistente no encontró. Sirve para saber qué productos conviene agregar al catálogo.</p>' + tabla(['Pregunta del cliente', '#Veces', 'Tipo', 'Última vez'], sinResp.items.map(function (x) {
+          return '<tr><td>' + esc(x.pregunta) + '</td><td class="num">' + x.veces + '</td><td>' + (x.tipo === 'fuera_de_tema' ? 'Fuera del tema' : 'Producto no encontrado') + '</td><td>' + fecha(x.ultima) + '</td></tr>';
+        }), 'Todavía no hay preguntas sin respuesta.') + '</div>';
       }
       h += '<h3>Conversaciones recientes</h3><div class="card">' + tabla(['Fecha', 'Canal', '#Mensajes', 'Último mensaje', ''], conv.map(function (c) {
         return '<tr><td>' + fecha(c.actualizada) + '</td><td>' + esc(CANAL[c.canal] || c.canal) + '</td><td class="num">' + c.n_mensajes + '</td><td>' + esc((c.ultimo_mensaje || '').slice(0, 90)) + '</td><td class="num"><button class="btn sec mini" data-cv="' + c.id + '">Ver</button></td></tr>';

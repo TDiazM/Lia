@@ -60,6 +60,19 @@
     '.fila{display:flex;gap:8px;align-items:flex-start;margin:5px 0}',
     '.mas{flex:none;background:' + ACENTO + ';color:#fff;border:0;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:600;cursor:pointer}',
     '.mas:hover{filter:brightness(.92)}',
+    '.tarjs{display:flex;flex-direction:column;gap:8px;margin:8px 0 4px}',
+    '.tarj{display:flex;gap:10px;align-items:center;background:#faf7ee;border:1px solid #ebdcb4;border-radius:12px;padding:8px 10px}',
+    '.ico{flex:none;width:42px;height:42px;border-radius:10px;background:#e6f0e2;display:flex;align-items:center;justify-content:center;font-size:22px}',
+    '.info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+    '.info b{font-size:13px;font-weight:600;line-height:1.3}',
+    '.info .sub{font-size:11.5px;color:#5c6b5a}',
+    '.pre{font-weight:700;color:' + COLOR + ';font-size:13.5px}',
+    '.stk{font-size:11.5px;font-weight:600;margin-left:6px}',
+    '.stk.disponible{color:#2f7d4a}.stk.bajo{color:#b7791f}.stk.agotado{color:#b4413a}',
+    '.agr{flex:none;background:' + ACENTO + ';color:#fff;border:0;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}',
+    '.agr:hover{filter:brightness(.92)}.agr:focus-visible{outline:3px solid ' + ACENTO + ';outline-offset:2px}',
+    '.tambien{margin-top:6px;font-size:12px;color:#5c6b5a}',
+    '.tambien .chip{margin:4px 4px 0 0}',
     '.pdf{display:inline-block;margin-top:8px;background:' + ACENTO + ';color:#fff;text-decoration:none;padding:7px 12px;border-radius:8px;font-weight:600;font-size:13px}',
     '.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 0;background:#faf7ee}',
     '.chip{border:1px solid #cde2c7;background:#fff;color:#283627;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}',
@@ -156,11 +169,42 @@
     bajar();
   }
 
+  // Tarjeta de producto: ícono, nombre, precio, disponibilidad y botón para agregar a la cotización
+  function dibujarTarjetas(lista) {
+    var cont = el('div', 'tarjs');
+    lista.forEach(function (p) {
+      var t = el('div', 'tarj');
+      t.appendChild(el('div', 'ico', p.icono || '📦'));
+      var info = el('div', 'info');
+      info.appendChild(el('b', null, p.nombre));
+      var linea = el('div');
+      linea.appendChild(el('span', 'pre', p.precio));
+      if (p.stock_texto) linea.appendChild(el('span', 'stk ' + (p.disponibilidad || ''), p.stock_texto));
+      info.appendChild(linea);
+      var sub = [p.marca, p.categoria].filter(Boolean).join(' · ');
+      if (sub) info.appendChild(el('span', 'sub', sub));
+      t.appendChild(info);
+      var b = el('button', 'agr', '+ Agregar'); b.type = 'button';
+      b.setAttribute('aria-label', 'Agregar ' + p.nombre + ' a la cotización');
+      b.addEventListener('click', function () { enviar(p.letra); });
+      t.appendChild(b);
+      cont.appendChild(t);
+    });
+    return cont;
+  }
+
   // Convierte la respuesta del servidor en nodos DOM (sin innerHTML: el texto nunca se interpreta como HTML)
-  function burbujaBot(texto, pdfUrl) {
+  function burbujaBot(texto, pdfUrl, extra) {
     var m = el('div', 'm bot');
+    var tarjetas = extra && extra.productos && extra.productos.length ? extra.productos : null;
+    var puestas = false;
     String(texto).split('\n').forEach(function (linea, i) {
       var op = linea.match(/^\[(\d+|[a-z])\]\s*(.*)$/);
+      if (tarjetas && op) {             // las opciones [a] [b]… se dibujan como tarjetas de producto
+        if (!puestas) { puestas = true; m.appendChild(dibujarTarjetas(tarjetas)); }
+        return;
+      }
+      if (tarjetas && /^👉/.test(linea)) return;   // con tarjetas ya hay botón «Agregar»
       if (op) {
         var fila = el('div', 'fila');
         var mas = el('button', 'mas', '+ ' + op[1].toUpperCase());
@@ -175,6 +219,16 @@
         m.appendChild(document.createTextNode(linea));
       }
     });
+    if (extra && extra.sugerencias && extra.sugerencias.length) {
+      var t = el('div', 'tambien', 'También te puede servir:');
+      t.appendChild(document.createElement('br'));
+      extra.sugerencias.forEach(function (sg) {
+        var c = el('button', 'chip', sg); c.type = 'button';
+        c.addEventListener('click', function () { enviar(sg); });
+        t.appendChild(c);
+      });
+      m.appendChild(t);
+    }
     if (pdfUrl) {
       m.appendChild(document.createElement('br'));
       var a = el('a', 'pdf', '📄 Descargar cotización PDF');
@@ -207,7 +261,7 @@
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
         espera.remove();
-        burbujaBot(d.respuesta, d.pdf);
+        burbujaBot(d.respuesta, d.pdf, d);
         setEstado('En línea');
       })
       .catch(function () {

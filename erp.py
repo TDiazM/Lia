@@ -380,11 +380,12 @@ def version_catalogo(empresa_id: int) -> tuple:
 def catalogo_para_chatbot(empresa_id: int) -> list:
     """Productos activos con precio y stock al día. El chatbot los lee de aquí para no dar precios ni disponibilidad desactualizados."""
     with lectura() as c:
-        filas = c.execute("SELECT id, nombre, precio, descripcion, categoria, marca, stock, stock_inicializado, stock_minimo "
+        filas = c.execute("SELECT id, nombre, precio, descripcion, categoria, marca, compatibilidad, stock, stock_inicializado, stock_minimo "
                           "FROM erp_productos WHERE empresa_id=? AND estado='activo'", (empresa_id,)).fetchall()
     return [
         {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"],
-         "nombre_n": plegar(f["nombre"] + " " + f["marca"]), "detalle_n": plegar(f["descripcion"] + " " + f["categoria"]),
+         "categoria": f["categoria"], "marca": f["marca"],
+         "nombre_n": plegar(f["nombre"] + " " + f["marca"]), "detalle_n": plegar(f["descripcion"] + " " + f["categoria"] + " " + (f["compatibilidad"] or "")),
          "stock": f["stock"] if f["stock_inicializado"] else None}
         for f in filas
     ]

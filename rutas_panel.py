@@ -317,6 +317,13 @@ def registrar(app):
         secciones = {"chatbot"} | ({"derivaciones"} if "derivaciones.ver" in c.perms else set())
         return reportes.generar([c.emp], _q(request), secciones, detallado="plataforma.ver" in c.perms)
 
+    @app.get(P + "/chatbot/sin-respuesta")
+    @api
+    def chatbot_sin_respuesta(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        q = _q(request)
+        return plataforma.preguntas_sin_respuesta(c.emp, q.get("desde"), q.get("hasta"))
+
     @app.get(P + "/chatbot/config")
     @api
     def chatbot_config(request: Request):

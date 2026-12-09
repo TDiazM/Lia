@@ -338,6 +338,33 @@ def archivar_pedidos(empresa_id: int = 1) -> int:
 
 # ---------------------------------------------------------------- control de acceso del panel
 # ---------------------------------------------------------------- consultas del panel
+def preguntas_sin_respuesta(empresa_id: int, desde=None, hasta=None, limite: int = 30) -> dict:
+    """Lo que los clientes preguntaron y el asistente no supo contestar (producto no encontrado o fuera de tema).
+    Sirve para saber qué productos agregar al catálogo. Agrupa las preguntas repetidas."""
+    import base
+    import unicodedata
+    d, h = base.rango_fechas(desde, hasta)
+    donde, params = ["c.empresa_id = ?", "(m.texto LIKE 'No encontré productos%' OR m.texto LIKE 'Eso no lo tengo en mi información%')"], [empresa_id]
+    if d:
+        donde.append("substr(m.creado, 1, 10) >= ?"); params.append(d)
+    if h:
+        donde.append("substr(m.creado, 1, 10) <= ?"); params.append(h)
+    with closing(_con()) as con:
+        filas = con.execute(
+            "SELECT q.texto AS pregunta, m.texto AS respuesta, m.creado AS creado, c.canal AS canal "
+            "FROM mensajes m JOIN conversaciones c ON c.id = m.conversacion_id "
+            "JOIN mensajes q ON q.conversacion_id = m.conversacion_id AND q.id = m.id - 1 AND q.rol = 'cliente' "
+            "WHERE " + " AND ".join(donde) + " ORDER BY m.id DESC LIMIT 2000", params).fetchall()
+    grupos = {}
+    for f in filas:
+        clave = "".join(ch for ch in unicodedata.normalize("NFKD", f["pregunta"].lower().strip()) if not unicodedata.combining(ch))
+        g = grupos.setdefault(clave, {"pregunta": f["pregunta"].strip()[:200], "veces": 0, "ultima": f["creado"],
+                                      "tipo": "fuera_de_tema" if f["respuesta"].startswith("Eso no lo tengo") else "producto_no_encontrado"})
+        g["veces"] += 1
+    items = sorted(grupos.values(), key=lambda g: (-g["veces"], g["ultima"]))[:_limite(limite, 100)]
+    return {"total": len(filas), "distintas": len(grupos), "items": items}
+
+
 def _limite(valor: int, maximo: int = 500) -> int:
     return max(1, min(int(valor), maximo))
 

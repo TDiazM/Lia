@@ -23,6 +23,41 @@ class TestChatbot(BaseTest):
     def chat(self, texto, sesion="s1", emp=1):
         return self.app.procesar_mensaje(sesion, texto, emp)[0]
 
+    def test_la_busqueda_deja_tarjetas_de_producto_y_sugerencias(self):
+        self.chat("cera")
+        ex = self.app.obtener_sesion("s1", 1).get("_tarjetas")
+        self.assertTrue(ex and ex["productos"])
+        p = ex["productos"][0]
+        self.assertEqual(p["letra"], "a")
+        self.assertIn("$", p["precio"])
+        self.assertTrue(p["icono"])
+        self.assertIn("microfibra", ex["sugerencias"])          # complemento definido en keywords.json
+
+    def test_endpoint_devuelve_productos_y_no_arrastra_tarjetas(self):
+        r = self.app.chat_web(self.app.ChatEntrada(mensaje="cera", session_id="ws1", empresa="pits"))
+        self.assertTrue(r["productos"])
+        r2 = self.app.chat_web(self.app.ChatEntrada(mensaje="carrito", session_id="ws1", empresa="pits"))
+        self.assertEqual(r2["productos"], [])
+
+    def test_busca_por_compatibilidad_vehicular(self):
+        erp.crear_producto(1, self.u, {"codigo": "F1", "nombre": "Filtro de aceite", "precio": 7000, "stock": 4, "compatibilidad": "Toyota Hilux 2015"})
+        self.assertIn("Filtro de aceite", self.chat("filtro para hilux"))
+
+    def test_panel_lista_preguntas_sin_respuesta(self):
+        import plataforma
+        for sid in ("a1", "a2"):
+            r = self.chat("pulidora orbital", sesion=sid)
+            plataforma.registrar_intercambio("web", sid, "pulidora orbital", r, 1)
+        r = self.chat("clima de mañana", sesion="a3")
+        plataforma.registrar_intercambio("web", "a3", "clima de mañana", r, 1)
+        plataforma.registrar_intercambio("web", "a4", "cera", self.chat("cera", sesion="a4"), 1)
+        res = plataforma.preguntas_sin_respuesta(1)
+        self.assertEqual(res["items"][0]["pregunta"], "pulidora orbital")
+        self.assertEqual(res["items"][0]["veces"], 2)
+        self.assertEqual({i["tipo"] for i in res["items"]}, {"producto_no_encontrado", "fuera_de_tema"})
+        self.assertNotIn("cera", [i["pregunta"] for i in res["items"]])
+        self.assertEqual(plataforma.preguntas_sin_respuesta(2)["items"], [])      # otra empresa no ve estas preguntas
+
     def test_corrige_errores_de_tipeo(self):
         r = self.chat("quiero sera premium")          # «sera» -> «cera»
         self.assertIn("Cera Premium", r)

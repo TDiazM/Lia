@@ -73,6 +73,13 @@ if os.path.exists(kw_path):
         for clave, sinonimos in json.load(f).get("sinonimos", {}).items():
             grupos_sinonimos.append([plegar(clave)] + [plegar(s) for s in sinonimos])
 
+COMPLEMENTOS, ICONOS = {}, {}
+if os.path.exists(kw_path):
+    with open(kw_path, "r", encoding="utf-8") as f:
+        _kw = json.load(f)
+    COMPLEMENTOS = {plegar(k): [plegar(x) for x in v] for k, v in _kw.get("complementos", {}).items()}
+    ICONOS = {plegar(k): v for k, v in _kw.get("iconos", {}).items()}
+
 PALABRAS_VACIAS = {
     "para", "los", "las", "con", "del", "una", "uno", "unos", "unas", "por", "que",
     "quiero", "busco", "necesito", "hola", "favor", "algo", "mi", "mis", "tu", "sus",
@@ -246,7 +253,8 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
 
     puntuados.sort(key=lambda x: (-x[0], x[1]["id"]))
     return [
-        {"id": p["id"], "nombre": p["nombre"], "precio": p["precio"], "stock": p.get("stock")}
+        {"id": p["id"], "nombre": p["nombre"], "precio": p["precio"], "stock": p.get("stock"),
+         "categoria": p.get("categoria", ""), "marca": p.get("marca", ""), "nombre_n": p["nombre_n"]}
         for _, p in puntuados[:limite]
     ]
 
@@ -451,6 +459,34 @@ def _texto_stock(prod) -> str:
     return f" · quedan {st}" if st <= 5 else " · disponible"
 
 
+def _icono(prod) -> str:
+    """Ícono de la tarjeta según la categoría o el nombre del producto (editable en keywords.json)."""
+    texto = plegar(f"{prod.get('categoria', '')} {prod.get('nombre_n') or prod.get('nombre', '')}")
+    for clave, ico in ICONOS.items():
+        if clave in texto:
+            return ico
+    return "📦"
+
+
+def _tarjetas(resultados, opciones_letras) -> dict:
+    """Datos para que el widget dibuje tarjetas de producto y sugerencias («también te puede servir»)."""
+    productos = []
+    for idx, prod in enumerate(resultados, 1):
+        st = prod.get("stock")
+        productos.append({
+            "letra": _token_opcion(idx), "nombre": prod["nombre"], "precio": fmt_precio(prod["precio"]),
+            "icono": _icono(prod), "marca": prod.get("marca") or "", "categoria": prod.get("categoria") or "",
+            "disponibilidad": "" if st is None else ("agotado" if st <= 0 else ("bajo" if st <= 5 else "disponible")),
+            "stock_texto": _texto_stock(prod).replace(" · ", "") if st is not None else "",
+        })
+    texto = " ".join(p.get("nombre_n", "") for p in resultados[:3])
+    sugerencias = []
+    for clave, otros in COMPLEMENTOS.items():
+        if clave in texto:
+            sugerencias.extend(o for o in otros if o not in sugerencias and o not in texto)
+    return {"productos": productos, "sugerencias": sugerencias[:3]}
+
+
 def _lineas_carrito(carrito):
     lineas = [f"{i}. {p['nombre']} - {fmt_precio(p['precio'])}" for i, p in enumerate(carrito, 1)]
     lineas.append(f"TOTAL: {fmt_precio(sum(p['precio'] for p in carrito))}")
@@ -465,6 +501,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
     texto_n = plegar(texto).strip()
     palabras = re.findall(r"\w+", texto_n)
 
+    sesion.pop("_tarjetas", None)       # solo la búsqueda de este mensaje puede dejar tarjetas
     hist = sesion.setdefault("historial", [])
     hist.append(texto[:200])
     del hist[:-20]
@@ -561,6 +598,7 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
         lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
     lineas.append("👉 Escribe la letra (a, b, c…) o toca + para agregar al carrito.")
+    sesion["_tarjetas"] = _tarjetas(resultados, opciones)
     if len(resultados) >= LIMITE_RESULTADOS and len(expandir_terminos(texto)[0]) <= 1:
         lineas.append("💡 Hay más opciones. Para afinar, agrega la marca, el tamaño o para qué lo vas a usar.")
     return "\n".join(lineas), None
@@ -587,7 +625,9 @@ def chat_web(data: ChatEntrada):
     with lock:
         respuesta, archivo = procesar_mensaje(data.session_id, mensaje, emp)
     _registrar(plataforma.registrar_intercambio, "web", data.session_id, mensaje, respuesta, emp)
-    return {"respuesta": respuesta, "pdf": f"/api/pdf/{archivo}" if archivo else None}
+    extra = obtener_sesion(data.session_id, emp).pop("_tarjetas", None) or {}
+    return {"respuesta": respuesta, "pdf": f"/api/pdf/{archivo}" if archivo else None,
+            "productos": extra.get("productos", []), "sugerencias": extra.get("sugerencias", [])}
 
 
 @app.get("/api/pdf/{nombre}")
