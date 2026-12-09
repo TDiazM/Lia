@@ -639,7 +639,7 @@
                 const m = linea.match(/^\[(\d+|[a-z])\]\s*(.*)$/);
                 if (m) {
                     return `<div class="flex items-start gap-2 my-1">
-                        <button type="button" data-num="${m[1]}" class="btn-agregar shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-terracotta-500 hover:bg-terracotta-600 text-cream-100">+ ${m[1].toUpperCase()}</button>
+                        <button type="button" data-num="${m[1]}" data-nombre="${escapeHtml(m[2])}" class="btn-agregar shrink-0 text-[10px] font-semibold px-2 py-1 rounded-lg bg-terracotta-500 hover:bg-terracotta-600 text-cream-100">+ ${m[1].toUpperCase()}</button>
                         <span>${escapeHtml(m[2])}</span></div>`;
                 }
                 return escapeHtml(linea);
@@ -653,13 +653,13 @@
 
         let enviando = false;
 
-        async function enviarMensaje(txt) {
+        async function enviarMensaje(txt, etiqueta) {
             txt = txt.trim();
             if (!txt || enviando) return;
             enviando = true;
 
             const box = document.getElementById('simulador-box');
-            box.insertAdjacentHTML('beforeend', burbujaUsuario(txt));
+            box.insertAdjacentHTML('beforeend', burbujaUsuario(etiqueta || txt));
             box.insertAdjacentHTML('beforeend', burbujaBot('<span id="escribiendo" class="opacity-70">Escribiendo…</span>'));
             box.scrollTop = box.scrollHeight;
 
@@ -701,7 +701,7 @@
         // Botones "+ n" generados dentro de las respuestas
         document.addEventListener('click', e => {
             const btn = e.target.closest('.btn-agregar');
-            if (btn) enviarMensaje(btn.dataset.num);
+            if (btn) enviarMensaje(btn.dataset.num, btn.dataset.nombre);
         });
 
         async function comprobarServidor() {

@@ -236,13 +236,9 @@
     },
     canales: function () {
       return pedir('canales').then(function (r) {
-        var cfg = r.configuracion;
         return '<div class="grid canales">' + r.canales.map(function (x) {
           return '<div class="card"><div class="row" style="justify-content:space-between"><b>' + esc(x.nombre) + '</b>' + badge(x.estado) + '</div><p style="font-size:13px">' + esc(x.detalle) + '</p><a class="btn sec" href="' + esc(x.ruta) + '">Abrir</a></div>';
-        }).join('') + '</div><h2>Configuración (solo lectura)</h2><div class="card"><dl>' +
-          '<dt>Empresa</dt><dd>' + esc(cfg.nombre_empresa) + '</dd><dt>Moneda</dt><dd>' + esc(cfg.moneda) + '</dd>' +
-          '<dt>Orígenes permitidos (CORS)</dt><dd>' + esc((cfg.origenes_permitidos || []).join(', ')) + '</dd>' +
-          '<dt>Aviso por correo</dt><dd>' + esc(cfg.correo_de_avisos) + '</dd><dt>Grupos de sinónimos</dt><dd>' + esc(cfg.grupos_de_sinonimos) + '</dd><dt>Acceso a los paneles</dt><dd>' + esc(cfg.acceso_panel) + '</dd></dl>'  + '</div>';
+        }).join('') + '</div>';
       });
     },
     proximos: function () {

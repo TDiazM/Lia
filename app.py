@@ -407,7 +407,7 @@ MENSAJE_ENVIO = (
     "Si quieres que una persona del equipo te la envíe, responde 'sí' o escribe tu nombre y un correo o teléfono."
 )
 MENSAJE_FUERA_DE_TEMA = (
-    "Eso no lo tengo en mi información: solo puedo ayudarte con productos, cotizaciones y pedidos. 🙂\n"
+    "Eso no lo tengo en mi información: solo puedo ayudarte con productos, cotizaciones y pedidos.\n"
     "¿Quieres que una persona del equipo te ayude con tu consulta? Responde 'sí' o 'no', "
     "o escribe directamente tu nombre y un teléfono o correo para que te contacten."
 )

@@ -186,7 +186,7 @@
       t.appendChild(info);
       var b = el('button', 'agr', '+ Agregar'); b.type = 'button';
       b.setAttribute('aria-label', 'Agregar ' + p.nombre + ' a la cotización');
-      b.addEventListener('click', function () { enviar(p.letra); });
+      b.addEventListener('click', function () { enviar(p.letra, p.nombre); });
       t.appendChild(b);
       cont.appendChild(t);
     });
@@ -210,7 +210,7 @@
         var mas = el('button', 'mas', '+ ' + op[1].toUpperCase());
         mas.type = 'button';
         mas.setAttribute('aria-label', 'Agregar opción ' + op[1].toUpperCase() + ' al carrito');
-        mas.addEventListener('click', function () { enviar(op[1]); });
+        mas.addEventListener('click', function () { enviar(op[1], op[2] || op[1]); });
         fila.appendChild(mas);
         fila.appendChild(el('span', null, op[2]));
         m.appendChild(fila);
@@ -245,13 +245,13 @@
   function setEstado(texto) { estado.textContent = texto; }
 
   var enviando = false;
-  function enviar(texto) {
+  function enviar(texto, etiqueta) {
     texto = String(texto || '').trim();
     if (!texto || enviando) return Promise.resolve();
     enviando = true;
     btn.disabled = true;
     abrir();
-    burbujaUsuario(texto);
+    burbujaUsuario(etiqueta ? String(etiqueta) : texto);   // se muestra el nombre del producto; al servidor va la letra
     var espera = burbujaBot('Escribiendo…');
     return fetch(API + '/api/chat', {
       method: 'POST',
