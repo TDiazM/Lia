@@ -443,6 +443,16 @@ def registrar(app):
         ids, _ = _empresas_reporte(c, request)
         return reportes.opciones(ids)
 
+    @app.get(P + "/inicio/semana")
+    @api
+    def inicio_semana(request: Request):
+        """Resumen de los últimos 7 días para el inicio del panel: ventas por día, más vendidos y comparación con la semana anterior."""
+        c = _contexto(request, "ventas.ver")
+        from datetime import timedelta
+        hoy = base.hoy()
+        desde = (base.ahora().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)).strftime("%Y-%m-%d")
+        return reportes.generar([c.emp], {"desde": desde, "hasta": hoy, "granularidad": "dia"}, {"ventas"})
+
     @app.get(P + "/reportes")
     @api
     def reportes_ver(request: Request):

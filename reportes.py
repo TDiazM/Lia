@@ -128,9 +128,21 @@ def _ventas(c, x) -> dict:
         f"WHERE p.empresa_id IN {marcas} AND p.estado='activo'{cat_sql} GROUP BY p.id ORDER BY unidades ASC, p.nombre COLLATE NOCASE LIMIT 10",
         p2 + p2 + ids + cat_par))
     n, m = tot["n"], tot["monto"]
+    # comparación con el período inmediatamente anterior, del mismo largo y con los mismos filtros
+    d0, h0 = datetime.strptime(x["desde"], "%Y-%m-%d"), datetime.strptime(x["hasta"], "%Y-%m-%d")
+    dias = (h0 - d0).days + 1
+    ant_h = d0 - timedelta(days=1)
+    ant_d = ant_h - timedelta(days=dias - 1)
+    p_ant = list(params)
+    p_ant[len(ids)], p_ant[len(ids) + 1] = ant_d.strftime("%Y-%m-%d"), ant_h.strftime("%Y-%m-%d")
+    tot_a = c.execute(f"SELECT COUNT(DISTINCT v.id) n, COALESCE({monto},0) monto " + comp, p_ant).fetchone()
+    unid_a = c.execute("SELECT COALESCE(SUM(i.cantidad),0) FROM erp_ventas v JOIN erp_venta_items i ON i.venta_id = v.id WHERE " + " AND ".join(donde) +
+                       " AND v.estado = 'completada'", p_ant).fetchone()[0]
+    anterior = {"desde": ant_d.strftime("%Y-%m-%d"), "hasta": ant_h.strftime("%Y-%m-%d"), "ventas": tot_a["n"], "monto": tot_a["monto"],
+                "ticket_promedio": (tot_a["monto"] // tot_a["n"]) if tot_a["n"] else 0, "unidades": unid_a}
     return {
         "resumen": {"ventas": n, "monto": m, "ticket_promedio": (m // n) if n else 0, "unidades": unid, "anuladas": anul["n"], "monto_anulado": anul["monto"],
-                    "montos_brutos_por_linea": por_linea},
+                    "montos_brutos_por_linea": por_linea, "anterior": anterior},
         "serie": serie, "por_metodo": por_metodo, "por_vendedor": por_vendedor, "mas_vendidos": top, "menos_vendidos": menos,
     }
 

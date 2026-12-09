@@ -49,6 +49,24 @@ class TestReportes(BaseTest):
         self.assertEqual(r["menos_vendidos"][0]["codigo"], "C")                  # incluye productos sin ventas
         self.assertEqual({f["vendedor"] for f in r["por_vendedor"]}, {"vico", "dueno"})
 
+    def test_compara_con_el_periodo_anterior(self):
+        from datetime import datetime, timedelta
+        hoy = base.hoy()
+        r = reportes.generar([1], {"desde": hoy, "hasta": hoy}, {"ventas"})["ventas"]["resumen"]
+        ayer = (datetime.strptime(hoy, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+        self.assertEqual((r["anterior"]["desde"], r["anterior"]["hasta"]), (ayer, ayer))
+        self.assertEqual((r["anterior"]["ventas"], r["anterior"]["monto"]), (0, 0))
+        # una venta de hoy pasa a ayer: ahora es el período anterior
+        with base.transaccion() as c:
+            c.execute("UPDATE erp_ventas SET creada = ? WHERE numero = 1 AND empresa_id = 1", (ayer + "T10:00:00",))
+        r = reportes.generar([1], {"desde": hoy, "hasta": hoy}, {"ventas"})["ventas"]["resumen"]
+        self.assertEqual((r["ventas"], r["monto"]), (1, 40000))
+        self.assertEqual((r["anterior"]["ventas"], r["anterior"]["monto"], r["anterior"]["unidades"], r["anterior"]["ticket_promedio"]), (1, 30000, 3, 30000))
+        # con un período de 7 días, el anterior son los 7 días previos
+        r7 = reportes.generar([1], {"desde": (datetime.strptime(hoy, "%Y-%m-%d") - timedelta(days=6)).strftime("%Y-%m-%d"), "hasta": hoy}, {"ventas"})["ventas"]["resumen"]
+        self.assertEqual(r7["anterior"]["ventas"], 0)
+        self.assertEqual(r7["ventas"], 2)
+
     def test_filtros_de_ventas(self):
         g = lambda **k: reportes.generar([1], k, {"ventas"})["ventas"]            # noqa: E731
         self.assertEqual(g(metodo_pago="efectivo")["resumen"]["monto"], 30000)

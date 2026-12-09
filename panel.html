@@ -72,6 +72,8 @@
   .cargando::before{content:"";width:16px;height:16px;border:2px solid var(--mint-200);border-top-color:var(--forest-800);border-radius:50%;animation:giro .8s linear infinite}
   @keyframes giro{to{transform:rotate(360deg)}}
   .kpis{margin-bottom:0}
+  .alertas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .alertas li{line-height:1.4}
   .nb{display:inline-block;min-width:18px;padding:1px 6px;margin-left:8px;border-radius:999px;background:#d9534f;color:#fff;font-size:11px;font-weight:700;text-align:center;vertical-align:middle}
   .lineas-compra input{width:100%;min-width:70px}
   .vuelto{font-size:17px;font-weight:700;margin:6px 0}
@@ -164,6 +166,12 @@
   function tiene(p) { return ctx && ctx.permisos.indexOf(p) >= 0; }
   function $(id) { return document.getElementById(id); }
   function kpi(l, n, s, alerta) { return '<div class="card kpi' + (alerta ? ' alerta' : '') + '"><div class="l">' + esc(l) + '</div><div class="n">' + esc(n) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
+  function variacion(actual, anterior) {      // texto de comparación con el período anterior
+    if (anterior == null) return '';
+    if (!anterior) return actual ? '▲ nuevo: antes no había' : 'igual que antes (0)';
+    var pct = Math.round((actual - anterior) / anterior * 100);
+    return (pct > 0 ? '▲ +' : pct < 0 ? '▼ ' : '= ') + pct + '% vs período anterior';
+  }
   function badge(t, cls) { return '<span class="badge ' + (cls || '') + '">' + esc(t) + '</span>'; }
   function tabla(cols, filas, vacio) {
     if (!filas.length) return '<div class="vacio">' + esc(vacio || 'No hay registros.') + '</div>';
@@ -394,7 +402,8 @@
     var tareas = [], claves = [];
     function pedir(k, p) { claves.push(k); tareas.push(p.catch(function () { return null; })); }
     if (tiene('plataforma.ver')) { pedir('plat', get('/plataforma/estadisticas', null, true)); pedir('sup', get('/plataforma/supervision', null, true)); pedir('ate', get('/plataforma/atencion', { desde: ateDesde, hasta: ateHasta }, true).catch(function (e) { return { error: e.message }; })); }
-    if (tiene('inventario.ver')) pedir('inv', get('/inventario/resumen'));
+    if (tiene('inventario.ver')) { pedir('inv', get('/inventario/resumen')); pedir('alt', get('/inventario/alertas')); }
+    if (tiene('ventas.ver')) pedir('sem', get('/inicio/semana'));
     if (tiene('caja.ver')) pedir('caja', get('/caja/actual'));
     if (tiene('derivaciones.ver')) pedir('der', get('/derivaciones/estadisticas'));
     if (tiene('ventas.ver')) { var hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); pedir('ven', get('/ventas', { desde: hoy, hasta: hoy, estado: 'completada', por_pagina: 1 })); }
@@ -432,6 +441,24 @@
         (d.inv.sin_inicializar ? kpi('Sin stock registrado', d.inv.sin_inicializar, 'productos por inicializar') : '');
       if (d.der) k += kpi('Solicitudes pendientes', d.der.pendientes, d.der.abiertas + ' abiertas', d.der.pendientes > 0);
       if (k) h += '<h3>Tu negocio</h3><div class="grid kpis">' + k + '</div>';
+      // Alertas de hoy: lo que requiere atención ahora
+      var al = [];
+      if (d.caja && !d.caja.abierta && tiene('ventas.crear')) al.push('<li>' + punto('pendiente') + 'La caja está cerrada. <a href="#caja" data-ir="caja">Abrir caja</a></li>');
+      if (d.alt && d.alt.agotados.length) al.push('<li>' + punto('pendiente') + '<b>' + d.alt.agotados.length + '</b> producto(s) agotado(s): ' + esc(d.alt.agotados.slice(0, 4).map(function (x) { return x.nombre; }).join(', ')) + (d.alt.agotados.length > 4 ? '…' : '') + '</li>');
+      if (d.alt && d.alt.bajos.length) al.push('<li>' + punto('en_atencion') + '<b>' + d.alt.bajos.length + '</b> producto(s) con stock bajo: ' + esc(d.alt.bajos.slice(0, 4).map(function (x) { return x.nombre + ' (' + x.stock + ')'; }).join(', ')) + (d.alt.bajos.length > 4 ? '…' : '') + '</li>');
+      if (d.alt && d.alt.sin_inicializar) al.push('<li>' + punto('en_atencion') + '<b>' + d.alt.sin_inicializar + '</b> producto(s) sin stock registrado.</li>');
+      if (d.der && d.der.pendientes) al.push('<li>' + punto('pendiente') + '<b>' + d.der.pendientes + '</b> solicitud(es) de clientes esperando respuesta. <a href="#flujo" data-ir="flujo">Ver solicitudes</a></li>');
+      if (d.inv || d.caja || d.der) {
+        h += '<h3>Alertas de hoy</h3><div class="card">' + (al.length ? '<ul class="alertas">' + al.join('') + '</ul>' + (d.alt && (d.alt.agotados.length || d.alt.bajos.length) ? '<div class="row" style="margin-top:10px">' + (tiene('inventario.ver') ? '<button class="btn sec mini" data-ir="inventario">Ver inventario</button>' : '') + (tiene('compras.gestionar') ? '<button class="btn sec mini" data-ir="compras">Registrar una compra</button>' : '') + '</div>' : '') : '<p style="margin:0">' + punto('contactada') + 'Todo en orden: no hay alertas por ahora.</p>') + '</div>';
+      }
+      if (d.sem) {
+        var rs = d.sem.ventas.resumen;
+        h += '<h3>Ventas de los últimos 7 días</h3><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div class="card"><b>' + clp(rs.monto) + '</b> en ' + num(rs.ventas) + ' venta(s)<br><span class="sub">' + esc(variacion(rs.monto, rs.anterior && rs.anterior.monto)) + '</span>' + barras(d.sem.ventas.serie, 'periodo', 'monto', clp) + '</div>' +
+          '<div class="card"><b>Productos más vendidos</b><div style="height:8px"></div>' + hbarras(d.sem.ventas.mas_vendidos.slice(0, 5), 'nombre', 'unidades') + '</div></div>';
+      }
+      setTimeout(function () {
+        Array.prototype.forEach.call($('vista').querySelectorAll('[data-ir]'), function (el) { el.addEventListener('click', function (e) { e.preventDefault(); irA(el.getAttribute('data-ir')); }); });
+      }, 0);
       if (!d.plat && !k) h += '<div class="nota">Usa el menú de la izquierda para ir a las secciones disponibles para tu usuario.</div>';
       return h;
     });
@@ -1124,7 +1151,8 @@
       }
       if (r.ventas) {
         var v = r.ventas, s = v.resumen;
-        h += '<div class="grid kpis">' + kpi('Ventas', num(s.ventas)) + kpi('Monto vendido', clp(s.monto)) + kpi('Ticket promedio', clp(s.ticket_promedio)) + kpi('Unidades', num(s.unidades)) + kpi('Anuladas', s.anuladas, clp(s.monto_anulado)) + '</div><div style="height:12px"></div>';
+        if (s.anterior) h += '<div class="nota">Comparación con el período anterior de igual duración: ' + fecha(s.anterior.desde).slice(0, 10) + ' al ' + fecha(s.anterior.hasta).slice(0, 10) + '.</div>';
+        h += '<div class="grid kpis">' + kpi('Ventas', num(s.ventas), variacion(s.ventas, s.anterior && s.anterior.ventas)) + kpi('Monto vendido', clp(s.monto), variacion(s.monto, s.anterior && s.anterior.monto)) + kpi('Ticket promedio', clp(s.ticket_promedio), variacion(s.ticket_promedio, s.anterior && s.anterior.ticket_promedio)) + kpi('Unidades', num(s.unidades), variacion(s.unidades, s.anterior && s.anterior.unidades)) + kpi('Anuladas', s.anuladas, clp(s.monto_anulado)) + '</div><div style="height:12px"></div>';
         h += bloque('Ventas por período', 'ventas_periodo', barras(v.serie, 'periodo', 'monto', clp));
         h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">' + bloque('Por método de pago', 'ventas_metodo_pago', hbarras(v.por_metodo.map(function (x) { return { m: METODOS[x.metodo] || x.metodo, monto: x.monto }; }), 'm', 'monto', clp)) +
           bloque('Por vendedor', 'ventas_vendedor', hbarras(v.por_vendedor, 'vendedor', 'monto', clp)) + bloque('Productos más vendidos', 'productos_mas_vendidos', hbarras(v.mas_vendidos, 'nombre', 'unidades')) + bloque('Productos menos vendidos', 'productos_menos_vendidos', hbarras(v.menos_vendidos, 'nombre', 'unidades')) + '</div>';

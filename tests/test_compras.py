@@ -74,5 +74,20 @@ class TestCompras(BaseTest):
             compras.detalle_compra(eid, c["id"])
 
 
+class TestPonerStock(BaseTest):
+    def test_deja_todo_en_10_y_conserva_el_historial(self):
+        import poner_stock
+        u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        a = erp.crear_producto(1, u, {"codigo": "A", "nombre": "Uno", "precio": 1000, "stock": 3})
+        b = erp.crear_producto(1, u, {"codigo": "B", "nombre": "Dos", "precio": 1000, "stock": 10})
+        c = erp.crear_producto(1, u, {"codigo": "C", "nombre": "Tres", "precio": 1000})        # sin stock registrado
+        r = poner_stock.poner_stock_general(1, 10)
+        self.assertEqual((r["productos"], r["ajustados"], r["ya_estaban"]), (3, 2, 1))
+        for p in (a, b, c):
+            self.assertEqual(erp.obtener_producto(1, p["id"])["stock"], 10)
+        self.assertTrue(any(m["tipo"] == "ajuste" and "Ajuste general" in m["motivo"] for m in erp.listar_movimientos(1, {})["items"]))
+        self.assertEqual(poner_stock.poner_stock_general(1, 10)["ajustados"], 0)               # repetirlo no cambia nada
+
+
 if __name__ == "__main__":
     unittest.main()
