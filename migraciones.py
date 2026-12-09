@@ -142,6 +142,48 @@ CREATE TABLE IF NOT EXISTS erp_venta_items (
 );
 CREATE INDEX IF NOT EXISTS idx_erp_items_venta ON erp_venta_items(venta_id);
 
+CREATE TABLE IF NOT EXISTS erp_proveedores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    nombre TEXT NOT NULL COLLATE NOCASE,
+    rut TEXT NOT NULL DEFAULT '',
+    contacto TEXT NOT NULL DEFAULT '',
+    telefono TEXT NOT NULL DEFAULT '',
+    correo TEXT NOT NULL DEFAULT '',
+    notas TEXT NOT NULL DEFAULT '',
+    activo INTEGER NOT NULL DEFAULT 1,
+    creado TEXT NOT NULL,
+    UNIQUE (empresa_id, nombre)
+);
+CREATE TABLE IF NOT EXISTS erp_compras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL REFERENCES empresas(id),
+    numero INTEGER NOT NULL,
+    proveedor_id INTEGER NOT NULL REFERENCES erp_proveedores(id),
+    documento TEXT NOT NULL DEFAULT '',
+    total INTEGER NOT NULL DEFAULT 0,
+    estado TEXT NOT NULL DEFAULT 'recibida' CHECK (estado IN ('recibida','anulada')),
+    usuario TEXT NOT NULL DEFAULT '',
+    observacion TEXT NOT NULL DEFAULT '',
+    motivo_anulacion TEXT NOT NULL DEFAULT '',
+    anulada_por TEXT NOT NULL DEFAULT '',
+    anulada_en TEXT,
+    creada TEXT NOT NULL,
+    UNIQUE (empresa_id, numero)
+);
+CREATE INDEX IF NOT EXISTS idx_erp_compras_emp ON erp_compras(empresa_id, creada);
+CREATE TABLE IF NOT EXISTS erp_compra_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compra_id INTEGER NOT NULL REFERENCES erp_compras(id),
+    producto_id INTEGER NOT NULL,
+    codigo TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+    costo_unitario INTEGER NOT NULL DEFAULT 0,
+    subtotal INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_erp_compra_items ON erp_compra_items(compra_id);
+
 CREATE TABLE IF NOT EXISTS erp_caja_mov (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     caja_id INTEGER NOT NULL REFERENCES erp_cajas(id),

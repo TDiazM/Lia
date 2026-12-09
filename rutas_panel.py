@@ -19,6 +19,7 @@ from fastapi import Body, HTTPException, Request
 from fastapi.responses import Response
 
 import auth
+import compras
 import base
 import db
 import derivaciones
@@ -246,6 +247,55 @@ def registrar(app):
     def ventas_anular(vid: int, request: Request, datos: dict = Body(...)):
         c = _contexto(request, "ventas.anular", mutar=True)
         return erp.anular_venta(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
+
+    # ================================================================ proveedores y compras
+    @app.get(P + "/proveedores")
+    @api
+    def proveedores_listar(request: Request):
+        c = _contexto(request, "compras.ver")
+        return {"items": compras.listar_proveedores(c.emp, _q(request))}
+
+    @app.post(P + "/proveedores")
+    @api
+    def proveedores_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "compras.gestionar", mutar=True)
+        return compras.crear_proveedor(c.emp, c.u, _cuerpo(datos), c.ip)
+
+    @app.put(P + "/proveedores/{pid}")
+    @api
+    def proveedores_editar(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "compras.gestionar", mutar=True)
+        return compras.editar_proveedor(c.emp, c.u, pid, _cuerpo(datos), c.ip)
+
+    @app.post(P + "/proveedores/{pid}/estado")
+    @api
+    def proveedores_estado(pid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "compras.gestionar", mutar=True)
+        return compras.cambiar_estado_proveedor(c.emp, c.u, pid, bool(_cuerpo(datos).get("activo")), c.ip)
+
+    @app.get(P + "/compras")
+    @api
+    def compras_listar(request: Request):
+        c = _contexto(request, "compras.ver")
+        return compras.listar_compras(c.emp, _q(request))
+
+    @app.get(P + "/compras/{cid}")
+    @api
+    def compras_ver(cid: int, request: Request):
+        c = _contexto(request, "compras.ver")
+        return compras.detalle_compra(c.emp, cid)
+
+    @app.post(P + "/compras")
+    @api
+    def compras_crear(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "compras.gestionar", mutar=True)
+        return compras.crear_compra(c.emp, c.u, _cuerpo(datos), c.ip)
+
+    @app.post(P + "/compras/{cid}/anular")
+    @api
+    def compras_anular(cid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "compras.gestionar", mutar=True)
+        return compras.anular_compra(c.emp, c.u, cid, _cuerpo(datos).get("motivo", ""), c.ip)
 
     # ================================================================ caja
     @app.get(P + "/caja/actual")

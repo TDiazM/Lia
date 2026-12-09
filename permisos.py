@@ -26,6 +26,8 @@ PERMISOS = {
     "inventario.mover": "Registrar entradas y salidas de productos",
     "inventario.ajustar": "Hacer ajustes manuales y definir el stock mínimo",
     "inventario.exportar": "Exportar la información del inventario",
+    "compras.ver": "Ver proveedores y compras",
+    "compras.gestionar": "Registrar compras, anularlas y administrar proveedores",
     "ventas.ver": "Ver el historial de ventas",
     "ventas.crear": "Registrar ventas",
     "ventas.descuento": "Aplicar descuentos en una venta",
@@ -66,7 +68,7 @@ ROL_PERMISOS = {
     "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "derivaciones.ver", "derivaciones.gestionar"},
 }
 
-_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "ventas", "caja", "reportes", "chatbot", "derivaciones")}
+_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "compras", "ventas", "caja", "reportes", "chatbot", "derivaciones")}
 MODULOS = {
     "erp": {
         "nombre": "ERP con chatbot",
@@ -96,6 +98,7 @@ SECCIONES = [
     ("inicio", "Inicio", None, None),
     ("catalogo", "Catálogo", "catalogo.ver", None),
     ("inventario", "Inventario", "inventario.ver", None),
+    ("compras", "Compras y proveedores", "compras.ver", None),
     ("ventas", "Ventas", "ventas.ver", None),
     ("caja", "Gestión de caja", "caja.ver", None),
     ("chatbot", "Chatbot", "chatbot.ver", None),
