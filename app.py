@@ -1,3 +1,4 @@
+import difflib
 import json
 import os
 import re
@@ -188,6 +189,40 @@ def _puntaje_termino(termino: str, texto: str, peso_nombre: float, peso_detalle:
     return peso_nombre * (2.0 if exacta else 1.0) if peso_nombre else peso_detalle
 
 
+_vocab_cache = {}
+
+
+def _vocabulario(catalogo) -> list:
+    """Palabras que aparecen en el catálogo (y en los grupos de sinónimos); sirve para corregir errores de tipeo."""
+    clave = (id(catalogo), len(catalogo))
+    if _vocab_cache.get("clave") != clave:
+        palabras = set()
+        for prod in catalogo:
+            palabras.update(w for w in re.findall(r"\w+", prod["nombre_n"] + " " + prod["detalle_n"]) if len(w) >= 4)
+        for grupo in grupos_sinonimos:
+            palabras.update(w for w in grupo if len(w) >= 4)
+        _vocab_cache["clave"], _vocab_cache["palabras"] = clave, sorted(palabras)
+    return _vocab_cache["palabras"]
+
+
+def corregir_terminos(originales: list, catalogo) -> dict:
+    """Para cada palabra que no existe en el catálogo, busca la más parecida («aseite» -> «aceite»). Devuelve {escrita: corregida}."""
+    vocab, vocab_set, fix = _vocabulario(catalogo), None, {}
+    vocab_set = set(vocab)
+    for t in originales:
+        if len(t) < 4 or t.isdigit() or t in vocab_set or any(_equivalentes(t, v) for v in vocab if v[0] == t[0]):
+            continue
+        cerca = difflib.get_close_matches(t, vocab, n=1, cutoff=0.74 if len(t) <= 5 else 0.78)
+        if cerca:
+            fix[t] = cerca[0]
+    return fix
+
+
+def correcciones_de(consulta: str, empresa_id: int = 1) -> dict:
+    originales, _ = expandir_terminos(consulta)
+    return corregir_terminos(originales, cargar_catalogo(empresa_id))
+
+
 @registrar_api("Catálogo de productos")
 def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id: int = 1):
     catalogo = cargar_catalogo(empresa_id)
@@ -195,6 +230,8 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
     if not originales:
         return []
 
+    corregidas = corregir_terminos(originales, catalogo)      # errores de tipeo: se buscan también con la palabra corregida
+    sinonimos = list(sinonimos) + [c for c in corregidas.values() if c not in sinonimos and c not in originales]
     puntuados = []
     for prod in catalogo:
         score = 0.0
@@ -202,7 +239,7 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
             score += _puntaje_termino(t, prod["nombre_n"], 3.0, 0)
             score += _puntaje_termino(t, prod["detalle_n"], 0, 1.0)
         for t in sinonimos:
-            score += _puntaje_termino(t, prod["nombre_n"], 1.0, 0)
+            score += _puntaje_termino(t, prod["nombre_n"], 2.5 if t in corregidas.values() else 1.0, 0)
             score += _puntaje_termino(t, prod["detalle_n"], 0, 0.3)
         if score > 0:
             puntuados.append((score, prod))
@@ -518,11 +555,14 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
                 "o escribe tu nombre y un teléfono o correo para que te contacten."), None
 
     opciones.clear()
-    lineas = ["Encontré estas opciones:"]
+    fix = correcciones_de(texto, empresa_id)
+    lineas = ["Entendí «" + "», «".join(fix.values()) + "». Encontré estas opciones:"] if fix else ["Encontré estas opciones:"]
     for idx, prod in enumerate(resultados, 1):
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
         lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
     lineas.append("👉 Escribe la letra (a, b, c…) o toca + para agregar al carrito.")
+    if len(resultados) >= LIMITE_RESULTADOS and len(expandir_terminos(texto)[0]) <= 1:
+        lineas.append("💡 Hay más opciones. Para afinar, agrega la marca, el tamaño o para qué lo vas a usar.")
     return "\n".join(lineas), None
 
 

@@ -23,6 +23,19 @@ class TestChatbot(BaseTest):
     def chat(self, texto, sesion="s1", emp=1):
         return self.app.procesar_mensaje(sesion, texto, emp)[0]
 
+    def test_corrige_errores_de_tipeo(self):
+        r = self.chat("quiero sera premium")          # «sera» -> «cera»
+        self.assertIn("Cera Premium", r)
+        self.assertIn("Entendí", r)
+        r2 = self.chat("cerra")
+        self.assertIn("Cera Premium", r2)
+
+    def test_no_corrige_lo_que_ya_existe_ni_inventa(self):
+        r = self.chat("cera")
+        self.assertNotIn("Entendí", r)
+        r = self.chat("xqzwv")
+        self.assertIn("No encontré", r)
+
     def test_usa_catalogo_del_erp_con_precio_y_stock_actual(self):
         r = self.chat("cera")
         self.assertIn("Cera Premium", r)
