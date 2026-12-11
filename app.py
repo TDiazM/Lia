@@ -28,6 +28,7 @@ import empresas
 import erp
 import plataforma
 import rutas_panel
+import tienda
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "data", "pits.db")
@@ -628,6 +629,75 @@ def chat_web(data: ChatEntrada):
     extra = obtener_sesion(data.session_id, emp).pop("_tarjetas", None) or {}
     return {"respuesta": respuesta, "pdf": f"/api/pdf/{archivo}" if archivo else None,
             "productos": extra.get("productos", []), "sugerencias": extra.get("sugerencias", [])}
+
+
+# ---------------------------------------------------------------- carrito compartido (chat + tienda en línea)
+class CarritoEntrada(BaseModel):
+    session_id: str = Field(..., pattern=r"^[\w-]{1,64}$")
+    empresa: str = Field("pits", pattern=r"^[a-z0-9_-]{1,40}$")
+    id: int = Field(0, ge=0, le=10 ** 12)
+    cantidad: int = Field(0, ge=0, le=tienda.MAX_UNIDADES_LINEA)
+
+
+def _empresa_carrito(codigo: str) -> int:
+    emp = empresas.id_por_codigo(codigo)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+    return emp
+
+
+def _carrito_publico(sesion, emp: int) -> dict:
+    """El carrito de la sesión, con precio y disponibilidad al día. Es el mismo que ve el chat: lo que se agrega en uno aparece en el otro."""
+    cuenta = {}
+    for it in sesion["carrito"]:
+        cuenta[it.get("id")] = cuenta.get(it.get("id"), 0) + 1
+    datos = tienda.por_ids(emp, list(cuenta))
+    items = []
+    for pid, n in cuenta.items():
+        d = datos.get(pid)
+        if d and d["max"] > 0:
+            items.append({"id": pid, "nombre": d["nombre"], "precio": d["precio"], "max": d["max"], "cantidad": min(n, d["max"])})
+    return {"items": items, "unidades": sum(i["cantidad"] for i in items), "total": sum(i["cantidad"] * i["precio"] for i in items)}
+
+
+@app.get("/api/carrito")
+def carrito_ver(session_id: str, empresa: str = "pits"):
+    if not re.fullmatch(r"[\w-]{1,64}", session_id) or not re.fullmatch(r"[a-z0-9_-]{1,40}", empresa):
+        raise HTTPException(status_code=422, detail="Datos no válidos.")
+    emp = _empresa_carrito(empresa)
+    with lock:
+        return _carrito_publico(obtener_sesion(session_id, emp), emp)
+
+
+@app.post("/api/carrito")
+def carrito_fijar(data: CarritoEntrada):
+    """Deja un producto con la cantidad indicada (0 lo quita). Sirve a la tienda en línea; el chat ve el mismo carrito."""
+    emp = _empresa_carrito(data.empresa)
+    if data.id < 1:
+        raise HTTPException(status_code=422, detail="Producto no válido.")
+    with lock:
+        sesion = obtener_sesion(data.session_id, emp)
+        carrito = sesion["carrito"]
+        if data.cantidad > 0:
+            d = tienda.por_ids(emp, [data.id]).get(data.id)
+            if not d:
+                raise HTTPException(status_code=404, detail="Ese producto ya no está disponible.")
+            if data.cantidad > d["max"]:
+                raise HTTPException(status_code=409, detail="No hay más unidades disponibles de este producto." if d["max"] else "Este producto está agotado.")
+        resto = [it for it in carrito if it.get("id") != data.id]
+        if data.cantidad > 0 and len(resto) + data.cantidad > 200:
+            raise HTTPException(status_code=409, detail="El carrito llegó a su límite.")
+        carrito[:] = resto + ([{"id": data.id, "nombre": d["nombre"], "precio": d["precio"]}] * data.cantidad if data.cantidad > 0 else [])
+        return _carrito_publico(sesion, emp)
+
+
+@app.post("/api/carrito/vaciar")
+def carrito_vaciar(data: CarritoEntrada):
+    emp = _empresa_carrito(data.empresa)
+    with lock:
+        sesion = obtener_sesion(data.session_id, emp)
+        sesion["carrito"].clear()
+        return _carrito_publico(sesion, emp)
 
 
 @app.get("/api/pdf/{nombre}")

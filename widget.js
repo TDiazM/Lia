@@ -263,6 +263,7 @@
         espera.remove();
         burbujaBot(d.respuesta, d.pdf, d);
         setEstado('En línea');
+        try { window.dispatchEvent(new CustomEvent('pitschat:respuesta')); } catch (e) {}   // la tienda actualiza su carrito
       })
       .catch(function () {
         espera.remove();

@@ -327,9 +327,27 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   var mostrados = []; var total = 0; var cargando = false; var turno = 0;
   var carro = {};
 
-  // ---- carrito guardado en el navegador (si no se puede guardar, funciona igual mientras la página esté abierta)
-  try { carro = JSON.parse(localStorage.getItem('tienda_carrito') || '{}') || {}; } catch (e) { carro = {}; }
-  function guardar() { try { localStorage.setItem('tienda_carrito', JSON.stringify(carro)); } catch (e) {} }
+  // ---- carrito compartido con el chat: vive en el servidor, ligado a la misma sesión del asistente
+  var sid = null;
+  try { sid = sessionStorage.getItem('pits_widget_session'); } catch (e) {}
+  if (!sid) {
+    sid = 'w_' + Math.random().toString(36).slice(2, 12);
+    try { sessionStorage.setItem('pits_widget_session', sid); } catch (e) {}
+  }
+  function desdeServidor(d) {
+    carro = {};
+    (d.items || []).forEach(function (i) { carro[i.id] = i; });
+    pintarContador();
+    if (!$('cajon').hidden && !ultimo) pintarCajon();
+  }
+  function sincronizar() {
+    return api('/api/carrito?session_id=' + encodeURIComponent(sid)).then(desdeServidor).catch(function () {});
+  }
+  function fijar(id, cantidad) {
+    return api('/api/carrito', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sid, id: id, cantidad: cantidad }) }).then(desdeServidor)
+      .catch(function (e) { toast(e.message); return sincronizar(); });
+  }
   function lineas() { return Object.keys(carro).map(function (k) { return carro[k]; }); }
   function unidades() { return lineas().reduce(function (a, l) { return a + l.cantidad; }, 0); }
   function monto() { return lineas().reduce(function (a, l) { return a + l.cantidad * l.precio; }, 0); }
@@ -430,13 +448,14 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
 
   // ---- carrito
   function agregar(p) {
-    var l = carro[p.id] || { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: 0, max: p.max };
-    if (l.cantidad >= p.max) { toast('Llegaste al máximo disponible de este producto'); return; }
-    l.cantidad += 1; l.max = p.max; l.precio = p.precio; carro[p.id] = l; guardar(); pintarContador(); toast('Agregado al carrito');
-    if (!$('cajon').hidden) pintarCajon();
+    var actual = carro[p.id] ? carro[p.id].cantidad : 0;
+    if (actual >= p.max) { toast('Llegaste al máximo disponible de este producto'); return; }
+    toast('Agregado al carrito');
+    fijar(p.id, actual + 1);
   }
   var ultimo = null;   // pedido recién lanzado
   var errorForm = '';
+  var borrador = { nombre: '', contacto: '' };
   function pintarCajon() {
     var c = $('cajon-cuerpo'), pie = $('cajon-pie'); c.textContent = ''; pie.textContent = '';
     if (ultimo) {
@@ -460,24 +479,23 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
       var num = el('span', '', String(l.cantidad)); num.setAttribute('aria-live', 'polite');
       var mas = el('button', '', '+'); mas.type = 'button'; mas.setAttribute('aria-label', 'Agregar una unidad'); mas.disabled = l.cantidad >= l.max;
       var quita = el('button', 'quita', 'Quitar'); quita.type = 'button';
-      menos.addEventListener('click', function () { l.cantidad -= 1; if (l.cantidad <= 0) delete carro[l.id]; cambio(); });
-      mas.addEventListener('click', function () { if (l.cantidad < l.max) { l.cantidad += 1; cambio(); } });
-      quita.addEventListener('click', function () { delete carro[l.id]; cambio(); });
+      menos.addEventListener('click', function () { errorForm = ''; fijar(l.id, l.cantidad - 1); });
+      mas.addEventListener('click', function () { if (l.cantidad < l.max) { errorForm = ''; fijar(l.id, l.cantidad + 1); } });
+      quita.addEventListener('click', function () { errorForm = ''; fijar(l.id, 0); });
       q.appendChild(menos); q.appendChild(num); q.appendChild(mas); q.appendChild(quita);
       fila.appendChild(q); fila.appendChild(el('div', '', CLP(l.precio) + ' c/u')); c.appendChild(fila);
     });
     var t = el('div', 'total'); t.appendChild(el('span', '', 'Total')); t.appendChild(el('span', '', CLP(monto()))); pie.appendChild(t);
     var lb1 = el('label', '', 'Tu nombre'); lb1.setAttribute('for', 'p-nombre'); pie.appendChild(lb1);
-    var n = el('input', 'campo'); n.id = 'p-nombre'; n.maxLength = 60; n.autocomplete = 'name'; n.value = recordar('nombre'); pie.appendChild(n);
+    var n = el('input', 'campo'); n.id = 'p-nombre'; n.maxLength = 60; n.autocomplete = 'name'; n.value = borrador.nombre || recordar('nombre'); n.addEventListener('input', function () { borrador.nombre = n.value; }); pie.appendChild(n);
     var lb2 = el('label', '', 'Teléfono o correo'); lb2.setAttribute('for', 'p-contacto'); pie.appendChild(lb2);
-    var k = el('input', 'campo'); k.id = 'p-contacto'; k.maxLength = 80; k.autocomplete = 'tel'; k.value = recordar('contacto'); pie.appendChild(k);
+    var k = el('input', 'campo'); k.id = 'p-contacto'; k.maxLength = 80; k.autocomplete = 'tel'; k.value = borrador.contacto || recordar('contacto'); k.addEventListener('input', function () { borrador.contacto = k.value; }); pie.appendChild(k);
     pie.appendChild(el('p', 'nota', 'Retiro en tienda. El pago se hace al retirar; no se cobra nada en línea.'));
     var er = el('p', 'error', errorForm); er.id = 'p-error'; er.setAttribute('role', 'alert'); er.hidden = !errorForm; pie.appendChild(er);
     var b = el('button', 'lanzar', 'Lanzar pedido'); b.type = 'button'; b.id = 'p-lanzar'; b.addEventListener('click', lanzar); pie.appendChild(b);
   }
   function recordar(k) { try { return localStorage.getItem('tienda_' + k) || ''; } catch (e) { return ''; } }
   function recuerda(k, v) { try { localStorage.setItem('tienda_' + k, v); } catch (e) {} }
-  function cambio() { guardar(); pintarContador(); errorForm = ''; pintarCajon(); }
   function lanzar() {
     var nombre = $('p-nombre').value.trim(), contacto = $('p-contacto').value.trim();
     var er = $('p-error');
@@ -489,13 +507,14 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
       body: JSON.stringify({ nombre: nombre, contacto: contacto, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
       .then(function (d) {
         recuerda('nombre', nombre); recuerda('contacto', contacto);
-        carro = {}; guardar(); pintarContador(); errorForm = ''; ultimo = d; pintarCajon();
+        borrador.contacto = ''; carro = {}; pintarContador(); errorForm = ''; ultimo = d; pintarCajon();
+        api('/api/carrito/vaciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid }) }).catch(function () {});
       }).catch(function (e) {
         b.disabled = false; b.textContent = 'Lanzar pedido'; falla(e.message);
       });
   }
   var foco = null;
-  function abrir() { foco = document.activeElement; ultimo = null; errorForm = ''; pintarCajon(); $('velo').hidden = false; $('cajon').hidden = false; document.body.style.overflow = 'hidden'; $('cajon-x').focus(); }
+  function abrir() { foco = document.activeElement; ultimo = null; errorForm = ''; pintarCajon(); sincronizar(); $('velo').hidden = false; $('cajon').hidden = false; document.body.style.overflow = 'hidden'; $('cajon-x').focus(); }
   function cerrar() { $('velo').hidden = true; $('cajon').hidden = true; document.body.style.overflow = ''; if (foco && foco.focus) foco.focus(); }
   $('carro-abrir').addEventListener('click', abrir);
   $('cajon-x').addEventListener('click', function () { if (ultimo) { ultimo = null; cargar(false); } cerrar(); });
@@ -505,7 +524,9 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   function abrirChat() { if (window.PitsChat && window.PitsChat.open) window.PitsChat.open(); else if (window.PitsChat) window.PitsChat.send('hola'); }
   ['abrir-chat', 'abrir-chat-2'].forEach(function (id) { var e = $(id); if (e) e.addEventListener('click', abrirChat); });
 
-  pintarContador(); cargar(false);
+  window.addEventListener('pitschat:respuesta', sincronizar);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sincronizar(); });
+  pintarContador(); sincronizar(); cargar(false);
 })();
 </script>
 </body>

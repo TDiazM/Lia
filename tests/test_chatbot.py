@@ -219,3 +219,61 @@ class TestChatbot(BaseTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCarritoCompartido(TestChatbot):
+    """El carrito del chat y el de la tienda en línea son el mismo: lo que se agrega en uno aparece en el otro."""
+
+    def ids(self):
+        return {p["nombre"]: p["id"] for p in erp.listar_productos(1, {})["items"]}
+
+    def fijar(self, pid, n, ses="ws"):
+        return self.app.carrito_fijar(self.app.CarritoEntrada(session_id=ses, id=pid, cantidad=n))
+
+    def test_lo_agregado_en_la_tienda_aparece_en_el_chat(self):
+        pid = self.ids()["Cera Premium"]
+        self.fijar(pid, 2)
+        self.assertIn("Cera Premium", self.chat("carrito", "ws"))
+        self.assertEqual(self.app.carrito_ver("ws", "pits")["unidades"], 2)
+
+    def test_lo_agregado_en_el_chat_aparece_en_la_tienda(self):
+        self.chat("cera premium", "ws")
+        self.chat("a", "ws")
+        c = self.app.carrito_ver("ws", "pits")
+        self.assertEqual([(i["nombre"], i["cantidad"]) for i in c["items"]], [("Cera Premium", 1)])
+        self.assertEqual(c["total"], 12000)
+
+    def test_cambiar_cantidad_quitar_y_vaciar(self):
+        pid = self.ids()["Cera Premium"]
+        self.fijar(pid, 3)
+        self.assertEqual(self.fijar(pid, 1)["unidades"], 1)
+        self.assertEqual(self.fijar(pid, 0)["items"], [])
+        self.fijar(pid, 2)
+        self.assertEqual(self.app.carrito_vaciar(self.app.CarritoEntrada(session_id="ws"))["items"], [])
+
+    def test_rechaza_agotados_y_mas_que_el_stock(self):
+        from fastapi import HTTPException
+        ids = self.ids()
+        with self.assertRaises(HTTPException) as e:
+            self.fijar(ids["Cera Agotada"], 1)
+        self.assertEqual(e.exception.status_code, 409)
+        with self.assertRaises(HTTPException):
+            self.fijar(ids["Cera Premium"], 11)          # hay 10
+        with self.assertRaises(HTTPException) as e:
+            self.fijar(999999, 1)
+        self.assertEqual(e.exception.status_code, 404)
+
+    def test_cada_sesion_tiene_su_carrito(self):
+        pid = self.ids()["Cera Premium"]
+        self.fijar(pid, 1, "ana")
+        self.assertEqual(self.app.carrito_ver("beto", "pits")["items"], [])
+
+    def test_cotizar_vacia_el_carrito_que_ve_la_tienda(self):
+        self.fijar(self.ids()["Cera Premium"], 1)
+        self.chat("cotizar", "ws")
+        self.assertEqual(self.app.carrito_ver("ws", "pits")["items"], [])
+
+    def test_empresa_inexistente(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):
+            self.app.carrito_ver("ws", "noexiste")

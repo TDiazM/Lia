@@ -88,6 +88,17 @@ def productos(empresa_id: int, f: dict) -> dict:
     return {"total": total, "pagina": pagina, "por_pagina": por, "items": [_publico(x) for x in filas]}
 
 
+def por_ids(empresa_id: int, ids) -> dict:
+    """Datos públicos al día (precio, disponibilidad, máximo) de varios productos activos: {id: producto}."""
+    ids = [i for i in dict.fromkeys(ids) if isinstance(i, int)][:MAX_LINEAS * 2]
+    if not ids:
+        return {}
+    with lectura() as c:
+        filas = c.execute("SELECT id, nombre, precio, categoria, marca, stock, stock_inicializado FROM erp_productos WHERE empresa_id = ? AND estado = 'activo' AND id IN (" +
+                          ",".join("?" * len(ids)) + ")", [empresa_id] + ids).fetchall()
+    return {f["id"]: _publico(f) for f in filas}
+
+
 def _contacto(valor) -> str:
     v = una_linea(valor, "Contacto", 80, obligatorio=True)
     if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", v):
