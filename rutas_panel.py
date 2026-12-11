@@ -256,7 +256,7 @@ def registrar(app):
     @app.get(P + "/pedidos/resumen")
     @api
     def pedidos_resumen(request: Request):
-        c = _contexto(request, "ventas.ver")
+        c = _contexto(request, "pedidos.ver")
         web = tienda.resumen_pedidos(c.emp)
         totem = [p for p in plataforma.listar_pedidos_activos(200, c.emp) if p["estado"] == 0]
         return {"web": web, "totem_nuevos": len(totem), "pendientes": web["por_preparar"] + len(totem)}
@@ -264,13 +264,13 @@ def registrar(app):
     @app.get(P + "/pedidos/web")
     @api
     def pedidos_web_listar(request: Request):
-        c = _contexto(request, "ventas.ver")
+        c = _contexto(request, "pedidos.ver")
         return tienda.listar_pedidos(c.emp, _q(request))
 
     @app.post(P + "/pedidos/web/{vid}/estado")
     @api
     def pedidos_web_estado(vid: int, request: Request, datos: dict = Body(...)):
-        c = _contexto(request, "ventas.crear", mutar=True)
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
         return tienda.cambiar_estado(c.emp, c.u, vid, str(_cuerpo(datos).get("estado") or ""), c.ip)
 
     @app.post(P + "/pedidos/web/{vid}/anular")
@@ -282,13 +282,13 @@ def registrar(app):
     @app.get(P + "/pedidos/totem")
     @api
     def pedidos_totem_listar(request: Request):
-        c = _contexto(request, "ventas.ver")
+        c = _contexto(request, "pedidos.ver")
         return {"pedidos": plataforma.listar_pedidos_todos(100, c.emp)}
 
     @app.post(P + "/pedidos/totem/{numero}/estado")
     @api
     def pedidos_totem_estado(numero: int, request: Request, datos: dict = Body(...)):
-        c = _contexto(request, "ventas.crear", mutar=True)
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
         estado = base.entero(_cuerpo(datos).get("estado"), "Estado", 0, 3)
         return plataforma.cambiar_estado_pedido(numero, estado, c.emp)
 

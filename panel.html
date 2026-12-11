@@ -444,7 +444,7 @@
     if (tiene('ventas.ver')) pedir('sem', get('/inicio/semana'));
     if (tiene('caja.ver')) pedir('caja', get('/caja/actual'));
     if (tiene('derivaciones.ver')) pedir('der', get('/derivaciones/estadisticas'));
-    if (tiene('ventas.ver')) pedir('ped', get('/pedidos/resumen'));
+    if (tiene('pedidos.ver')) pedir('ped', get('/pedidos/resumen'));
     if (tiene('ventas.ver')) { var hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); pedir('ven', get('/ventas', { desde: hoy, hasta: hoy, estado: 'completada', por_pagina: 1 })); }
     return Promise.all(tareas).then(function (r) {
       var d = {}; claves.forEach(function (k, i) { d[k] = r[i]; });
@@ -950,7 +950,7 @@
   }
   function pintarPedidosWeb(cont) {
     return get('/pedidos/web', { estado: pedEstado, q: pedQ, pagina: pedPag, por_pagina: 25 }).then(function (r) {
-      var puedeEstado = tiene('ventas.crear'), puedeAnular = tiene('ventas.anular');
+      var puedeEstado = tiene('pedidos.gestionar'), puedeAnular = tiene('ventas.anular');
       var cls = { por_preparar: 'b-ama', listo: '', retirado: 'b-gris', anulado: 'b-rojo' };
       var enfocado = document.activeElement && document.activeElement.id === 'ped-q';
       var h = '<div class="card"><div class="filtros"><label>Mostrar<select id="ped-e">' + opciones([['activos', 'Por atender (por preparar y listos)'], ['por_preparar', 'Por preparar'], ['listo', 'Listos para retirar'], ['retirado', 'Retirados'], ['anulado', 'Anulados'], ['todos', 'Todos']], pedEstado) + '</select></label>' +
@@ -988,7 +988,7 @@
   }
   function pintarPedidosTotem(cont) {
     return get('/pedidos/totem').then(function (r) {
-      var puede = tiene('ventas.crear');
+      var puede = tiene('pedidos.gestionar');
       var h = '<div class="card"><div class="row" style="justify-content:space-between"><b>Pedidos del tótem</b><a class="btn sec mini" href="/bodega" target="_blank" rel="noopener">Abrir el panel de bodega ↗</a></div>' +
         tabla(['N°', 'Fecha', 'Productos', '#Total', 'Estado', ''], r.pedidos.map(function (p) {
           var sig = p.estado < 3 && !p.archivado && puede ? '<button class="btn mini" data-pt-n="' + p.numero + '" data-pt-e="' + (p.estado + 1) + '">Pasar a «' + esc(ESTADO_TOTEM[p.estado + 1]) + '»</button>' : '';
@@ -1006,7 +1006,7 @@
     });
   }
   function refrescarPedidosResumen() {
-    if (!ctx || !tiene('ventas.ver')) return;
+    if (!ctx || !tiene('pedidos.ver')) return;
     get('/pedidos/resumen').then(function (r) { var antes = pedResumen.pendientes; pedResumen = r; if (r.pendientes !== antes) pintarMenu(); }, function () { });
   }
   setInterval(function () {

@@ -402,14 +402,24 @@ class TestPedidosPanelRutas(RutasBase):
         r = self.llamar("GET", "/api/panel/pedidos/web", self.vend)
         self.assertEqual((r["total"], r["items"][0]["estado"], r["items"][0]["nombre"]), (1, "por_preparar", "Ana"))
         self.assertEqual(self.llamar("GET", "/api/panel/pedidos/resumen", self.vend)["pendientes"], 1)
-        self.assertEqual(self.codigo("GET", "/api/panel/pedidos/web", self.aten), 403)          # atención no ve ventas
         self.assertEqual(self.codigo("GET", "/api/panel/pedidos/web"), 401)
+
+    def test_personal_de_atencion_gestiona_pedidos_sin_ver_las_ventas(self):
+        """Quien entrega los pedidos no necesita acceso al historial de ventas ni a la caja."""
+        self.assertEqual(self.llamar("GET", "/api/panel/pedidos/web", self.aten)["total"], 1)
+        ids = [x["id"] for x in self.llamar("GET", "/api/panel/contexto", self.aten)["secciones"]]
+        self.assertIn("pedidos", ids)
+        self.assertNotIn("ventas", ids)
+        self.assertNotIn("caja", ids)
+        self.assertEqual(self.codigo("GET", "/api/panel/ventas", self.aten), 403)
+        v = self.vid()
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/estado", self.aten, datos={"estado": "listo"}), 200)
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/anular", self.aten, datos={"motivo": "No retiró"}), 403)
 
     def test_vendedor_avanza_el_pedido_pero_no_puede_anularlo(self):
         v = self.vid()
         self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/estado", self.vend, datos={"estado": "listo"}), 200)
         self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/anular", self.vend, datos={"motivo": "No retiró"}), 403)
-        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/estado", self.aten, datos={"estado": "retirado"}), 403)
         self.assertEqual(self.llamar("GET", "/api/panel/pedidos/resumen", self.adm)["web"]["listos"], 1)
 
     def test_administrador_anula_y_el_stock_vuelve(self):

@@ -432,4 +432,12 @@ class TestPedidosEnElAsistente(TestAsistenteInterno):
     def test_pedido_inexistente_y_sin_permiso(self):
         self.assertIn("No encontré", interno.responder(self.adm, "marca listo el pedido 999")["respuesta"])
         a = ctx("atencion", 3)
+        a.perms -= {"pedidos.ver", "pedidos.gestionar"}
         self.assertIn("no tiene permiso", interno.responder(a, "pedidos de la tienda")["respuesta"])
+
+    def test_atencion_ve_y_avanza_pedidos_sin_poder_vender(self):
+        n = self.pedido()["numero"]
+        a = ctx("atencion", 3)
+        self.assertIn("Ana Pérez", interno.responder(a, "pedidos de la tienda")["respuesta"])
+        self.assertTrue(interno.responder(a, f"marca listo el pedido {n}")["confirmar"])
+        self.assertIn("no tiene permiso", interno.responder(a, "vende 1 cera")["respuesta"])

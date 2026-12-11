@@ -492,7 +492,7 @@ def _ayuda(c, texto: str):
 
 def _pedidos_por_atender(c) -> int:
     try:
-        return tienda.resumen_pedidos(c.emp)["por_preparar"] if _tiene(c, "ventas.ver") else 0
+        return tienda.resumen_pedidos(c.emp)["por_preparar"] if _tiene(c, "pedidos.ver") else 0
     except Exception:
         return 0
 
@@ -512,9 +512,11 @@ def _menu(c) -> list:
         m.append("Qué está agotado")
     if _tiene(c, "caja.ver"):
         m.append("Cómo está la caja")
-    if _tiene(c, "ventas.ver"):
-        # si hay pedidos web esperando, esa opción pasa al lugar de «Más vendidos» (el menú no crece)
-        m.append("Pedidos de la tienda" if _pedidos_por_atender(c) else "Más vendidos")
+    # si hay pedidos web esperando, esa opción pasa al lugar de «Más vendidos» (el menú no crece)
+    if _pedidos_por_atender(c):
+        m.append("Pedidos de la tienda")
+    elif _tiene(c, "ventas.ver"):
+        m.append("Más vendidos")
     m.append("Ayuda: cómo hacer algo")
     return m
 
@@ -688,12 +690,12 @@ def _a_anular(c, m, t):
 
 def _pedidos_web(c):
     """Pedidos de la tienda en línea que siguen abiertos, con un botón para avanzar cada uno."""
-    if not _tiene(c, "ventas.ver"):
+    if not _tiene(c, "pedidos.ver"):
         return _sin_permiso("ver los pedidos")
     r = tienda.listar_pedidos(c.emp, {"estado": "activos", "por_pagina": 5})
     if not r["total"]:
         return _r("No hay pedidos de la tienda esperando. Cuando un cliente lance uno, te aviso aquí.", ir={"seccion": "pedidos", "etiqueta": "Abrir Pedidos"})
-    puede = _tiene(c, "ventas.crear")
+    puede = _tiene(c, "pedidos.gestionar")
     lineas, opciones = [], []
     for p in r["items"]:
         prods = ", ".join(f"{i['cantidad']}× {i['nombre']}" for i in p["items"][:3]) + ("…" if len(p["items"]) > 3 else "")
@@ -708,7 +710,7 @@ def _pedidos_web(c):
 
 
 def _a_pedido_estado(c, num: int, estado: str):
-    if not _tiene(c, "ventas.crear"):
+    if not _tiene(c, "pedidos.gestionar"):
         return _sin_permiso("cambiar el estado de los pedidos")
     r = tienda.listar_pedidos(c.emp, {"estado": "todos", "q": f"#{num}", "por_pagina": 1})["items"]
     if not r:
@@ -905,7 +907,7 @@ def confirmar(c, token: str, aceptar: bool) -> dict:
             erp.anular_venta(c.emp, c.u, d["vid"], d["motivo"], c.ip)
             return _r(f"Hecho: la venta N° {d['numero']} quedó anulada y los productos volvieron al inventario.")
         if a == "pedido_estado":
-            if not _tiene(c, "ventas.crear"):
+            if not _tiene(c, "pedidos.gestionar"):
                 return _sin_permiso("cambiar el estado de los pedidos")
             tienda.cambiar_estado(c.emp, c.u, d["vid"], d["estado"], c.ip)
             return _r(f"Hecho: el pedido N° {d['numero']} quedó «{tienda.ESTADOS[d['estado']]}».")

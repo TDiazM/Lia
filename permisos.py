@@ -32,6 +32,8 @@ PERMISOS = {
     "ventas.crear": "Registrar ventas",
     "ventas.descuento": "Aplicar descuentos en una venta",
     "ventas.anular": "Anular ventas",
+    "pedidos.ver": "Ver los pedidos de la tienda en línea y del tótem",
+    "pedidos.gestionar": "Preparar y entregar pedidos (marcarlos listos o retirados)",
     "caja.ver": "Ver la caja y los cierres anteriores",
     "caja.operar": "Abrir y cerrar la caja y registrar ingresos y egresos",
     "reportes.ver": "Ver los reportes",
@@ -64,11 +66,11 @@ ROLES_EMPRESA = ("cliente", "vendedor", "atencion")
 ROL_PERMISOS = {
     "admin": set(PERMISOS_PLATAFORMA) | {"usuarios.gestionar"},       # sin permisos operativos de empresa: privacidad de los clientes
     "cliente": set(PERMISOS),
-    "vendedor": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "caja.ver", "caja.operar"},
-    "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "derivaciones.ver", "derivaciones.gestionar"},
+    "vendedor": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "caja.ver", "caja.operar", "pedidos.ver", "pedidos.gestionar"},
+    "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "derivaciones.ver", "derivaciones.gestionar", "pedidos.ver", "pedidos.gestionar"},
 }
 
-_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "compras", "ventas", "caja", "reportes", "chatbot", "derivaciones")}
+_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "compras", "ventas", "caja", "reportes", "chatbot", "derivaciones", "pedidos")}
 MODULOS = {
     "erp": {
         "nombre": "ERP con chatbot",
@@ -88,7 +90,7 @@ MODULOS = {
     "ventas": {
         "nombre": "Sistema de ventas",
         "descripcion": "Registro de ventas, consulta de productos, control de stock, historial, métodos de pago, caja, cierre y reportes de ventas.",
-        "permisos": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "ventas.descuento", "ventas.anular",
+        "permisos": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "ventas.descuento", "ventas.anular", "pedidos.ver", "pedidos.gestionar",
                      "caja.ver", "caja.operar", "reportes.ver", "reportes.exportar"},
     },
 }
@@ -100,7 +102,7 @@ SECCIONES = [
     ("inventario", "Inventario", "inventario.ver", None),
     ("compras", "Compras y proveedores", "compras.ver", None),
     ("ventas", "Ventas", "ventas.ver", None),
-    ("pedidos", "Pedidos", "ventas.ver", None),
+    ("pedidos", "Pedidos", "pedidos.ver", None),
     ("caja", "Gestión de caja", "caja.ver", None),
     ("chatbot", "Chatbot", "chatbot.ver", None),
     ("flujo", "Flujo de atención", "derivaciones.ver", {"flujo"}),
