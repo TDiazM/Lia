@@ -178,7 +178,7 @@ class TestAislamiento(RutasBase):
         usuarios = [u["usuario"] for u in self.llamar("GET", "/api/panel/usuarios", ta)["usuarios"]]
         self.assertNotIn("gerente1", [u for u in usuarios if u.startswith("vend")])
         ctx = self.llamar("GET", "/api/panel/contexto", ta)
-        self.assertEqual({s["id"] for s in ctx["secciones"]}, {"inicio", "clientes", "usuarios"})
+        self.assertEqual({s["id"] for s in ctx["secciones"]}, {"inicio", "contacto", "canales", "clientes", "usuarios"})
         self.assertNotIn("empresas", ctx)
 
     def test_empresa_desactivada_pierde_acceso(self):

@@ -74,6 +74,13 @@
   .kpis{margin-bottom:0}
   .alertas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
   .alertas li{line-height:1.4}
+  .canales{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .prox{opacity:.85;border-style:dashed}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+  .chip{border:1px solid var(--mint-200);background:#fff;color:var(--forest-900);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:99px;cursor:pointer}
+  .chip:hover{background:var(--mint-100)}
+  .chip[aria-pressed=true]{background:var(--terra);border-color:var(--terra);color:#fff}
+  .chip small{opacity:.8;font-weight:500}
   .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
   .tab{border:1px solid var(--mint-200,#cde2c7);background:var(--cream-50,#faf7ee);color:var(--forest-900,#283627);font:inherit;font-weight:600;font-size:14px;padding:9px 16px;border-radius:999px;cursor:pointer;white-space:nowrap}
   .tab:hover{background:var(--mint-100,#e8f2e5)}
@@ -929,6 +936,62 @@
     });
   }
 
+  // ------------------------------------------------------------ SOLICITUDES DE CONTACTO Y CANALES (administrador general)
+  var INTERES = { todas: 'Ecosistema completo (las 3)', api: 'Opción 1 · WhatsApp', app: 'Opción 2 · Chatbot web', totem: 'Opción 3 · Tótem' };
+  var contactoFiltro = '';
+  function apiAdmin(ruta) {
+    return fetch('/api/admin/' + ruta, { credentials: 'same-origin' }).then(function (r) {
+      if (r.status === 401) { irALogin(); throw new Error('Sesión expirada'); }
+      if (!r.ok) { var e = new Error('No se pudo cargar (' + r.status + ')'); e.status = r.status; throw e; }
+      return r.json();
+    }, function () { throw new Error('No pudimos conectar con el servidor.'); });
+  }
+  function estadoCanal(est) {
+    var m = { operativo: ['', 'Operativo'], demo: ['b-ama', 'Demo'], en_desarrollo: ['b-rojo', 'En desarrollo'] }[est] || ['b-ama', est];
+    return badge(m[1], m[0]);
+  }
+  function vContacto() {
+    return Promise.all([apiAdmin('solicitudes' + (contactoFiltro ? '?interes=' + encodeURIComponent(contactoFiltro) : '')), apiAdmin('resumen')]).then(function (r) {
+      var lista = r[0].solicitudes, res = r[1];
+      var cuenta = { '': res.solicitudes.total }; res.por_interes.forEach(function (x) { cuenta[x.id] = x.cantidad; });
+      var chips = [['', 'Todas'], ['todas', 'Ecosistema completo'], ['api', 'WhatsApp'], ['app', 'Chatbot web'], ['totem', 'Tótem']].map(function (c) {
+        return '<button type="button" class="chip" data-cf="' + c[0] + '" aria-pressed="' + (contactoFiltro === c[0]) + '">' + c[1] + ' <small>(' + (cuenta[c[0]] || 0) + ')</small></button>';
+      }).join('');
+      var correo = function (e) { return e === 'enviado' ? badge('Correo enviado') : e === 'pendiente' ? badge('Enviando…', 'b-ama') : e === 'no_configurado' ? badge('Solo guardada', 'b-ama') : badge(e, 'b-rojo'); };
+      var h = '<h2>Solicitudes de contacto</h2><p class="sub">Quién pidió una demostración o cotización desde la web y qué solución le interesa.</p>';
+      h += '<div class="grid kpis">' + kpi('Solicitudes', res.solicitudes.total, res.solicitudes.hoy + ' hoy') + kpi('Sin aviso por correo', res.solicitudes.sin_aviso_por_correo, 'guardadas, sin email enviado') +
+        res.por_interes.map(function (x) { return kpi(INTERES[x.id] || x.nombre, x.cantidad, 'solicitudes'); }).join('') + '</div>';
+      h += '<h3>Últimos 7 días</h3><div class="card">' + barras(res.dias.map(function (d, i) { return { dia: d, n: res.por_dia[i] }; }), 'dia', 'n') + '</div>';
+      h += '<h3>Detalle</h3><div class="card"><div class="chips">' + chips + '</div>' + tabla(['N°', 'Fecha', 'Nombre', 'Empresa', 'Correo', 'Interés', 'Detalles', 'Aviso'], lista.map(function (x) {
+        return '<tr><td>' + x.id + '</td><td>' + fecha(x.creada) + '</td><td>' + esc(x.nombre) + '</td><td>' + esc(x.empresa) + '</td><td><a href="mailto:' + encodeURIComponent(x.correo) + '">' + esc(x.correo) + '</a></td><td>' +
+          esc(INTERES[x.solucion] || x.solucion) + '</td><td style="max-width:320px;white-space:pre-wrap;word-break:break-word">' + esc(x.detalle || '—') + '</td><td>' + correo(x.correo_estado) + '</td></tr>';
+      }), 'Aún no hay solicitudes.') + '</div>';
+      setTimeout(function () {
+        Array.prototype.forEach.call($('vista').querySelectorAll('[data-cf]'), function (b) { b.addEventListener('click', function () { contactoFiltro = b.getAttribute('data-cf'); cargar(); }); });
+      }, 0);
+      return h;
+    });
+  }
+  function vCanales() {
+    return apiAdmin('canales').then(function (r) {
+      var propios = [['Gestión de clientes', 'Cuentas empresariales aisladas, con servicios asignables y activación o desactivación.', 'clientes'],
+        ['Cuentas de administración', 'Administradores de Lia y administrador de cada empresa. Los trabajadores los gestiona cada empresa.', 'usuarios'],
+        ['Atención por empresa', 'Cifras de uso del chatbot y de las solicitudes por canal, estado y trabajador, sin acceder al contenido.', 'inicio']];
+      var h = '<h2>Canales y servicios</h2><p class="sub">Estado de cada canal de atención y de los servicios de la plataforma.</p><h3>Canales</h3><div class="grid canales">' + r.canales.map(function (x) {
+        var met = x.metricas.length ? '<p style="font-size:13px;margin:0">' + x.metricas.map(function (m) { return esc(m.nombre) + ': <b>' + esc(m.valor) + '</b>'; }).join(' · ') + '</p>' : '';
+        return '<div class="card' + (x.estado === 'en_desarrollo' ? ' prox' : '') + '"><div class="row" style="justify-content:space-between"><b>' + esc(x.nombre) + '</b>' + estadoCanal(x.estado) + '</div><p style="font-size:13px;margin:8px 0">' + esc(x.detalle) + '</p>' + met +
+          (x.ruta && x.estado !== 'en_desarrollo' ? '<p style="margin:10px 0 0"><a class="btn sec" href="' + esc(x.ruta) + '">Abrir</a></p>' : '') + '</div>';
+      }).join('') + '</div>';
+      h += '<h3>Servicios de la plataforma</h3><div class="grid canales">' + propios.map(function (m) {
+        return '<div class="card"><div class="row" style="justify-content:space-between"><b>' + esc(m[0]) + '</b>' + badge('Operativo') + '</div><p style="font-size:13px;margin:8px 0">' + esc(m[1]) + '</p><button class="btn sec" data-ir="' + m[2] + '">Abrir</button></div>';
+      }).join('') + '</div>';
+      setTimeout(function () {
+        Array.prototype.forEach.call($('vista').querySelectorAll('[data-ir]'), function (el) { el.addEventListener('click', function () { irA(el.getAttribute('data-ir')); }); });
+      }, 0);
+      return h;
+    });
+  }
+
   // ------------------------------------------------------------ PEDIDOS (tienda en línea y tótem)
   var pedTab = 'web', pedEstado = 'activos', pedQ = '', pedPag = 1, pedResumen = { pendientes: 0 };
   var ESTADO_TOTEM = ['Pedido recibido', 'En preparación', 'Listo para retirar', 'Entregado'];
@@ -1472,7 +1535,7 @@
   }
 
   // ------------------------------------------------------------ navegación y arranque
-  var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
+  var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, contacto: vContacto, canales: vCanales, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
   function cargar() {
     var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas(); refrescarPedidosResumen();
     Promise.resolve().then(function () { return VISTAS[seccion](); }).then(function (html) {
@@ -1504,7 +1567,6 @@
     $('acciones').innerHTML = h;
     var s = $('sel-emp'); if (s) s.addEventListener('change', function () { empAdmin = this.value; recargarContexto(); });
     var en = ['<a href="/chatbot">Chatbot de demostración</a>'];
-    if (admin) en.unshift('<a href="/admin">Panel de plataforma</a>');
     if (admin) en.unshift('<a href="/cliente">Vista de soporte de un cliente</a>');
     $('enlaces').innerHTML = en.join('');
   }

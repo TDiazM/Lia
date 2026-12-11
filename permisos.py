@@ -108,6 +108,8 @@ SECCIONES = [
     ("flujo", "Flujo de atención", "derivaciones.ver", {"flujo"}),
     ("seguimiento", "Seguimiento de solicitudes", "derivaciones.ver", None),
     ("reportes", "Reportes", "reportes.ver", None),
+    ("contacto", "Solicitudes de contacto", "plataforma.ver", None),
+    ("canales", "Canales y servicios", "plataforma.ver", None),
     ("clientes", "Clientes", "clientes.gestionar", None),
     ("usuarios", "Usuarios", "usuarios.gestionar", None),
     ("configuracion", "Configuración", "config.editar", None),
