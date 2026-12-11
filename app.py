@@ -85,6 +85,15 @@ PALABRAS_VACIAS = {
     "para", "los", "las", "con", "del", "una", "uno", "unos", "unas", "por", "que",
     "quiero", "busco", "necesito", "hola", "favor", "algo", "mi", "mis", "tu", "sus",
 }
+# Palabras corrientes que nunca son un producto («ahora», «hoy», «gracias»…). No se buscan ni se usan para corregir errores de tipeo:
+# así «ahoira» no se convierte en «ahora» y trae productos que solo mencionan esa palabra en su descripción.
+NO_PRODUCTO = {
+    "ahora", "ahorita", "hoy", "manana", "ayer", "siempre", "nunca", "tambien", "todavia", "luego", "despues", "antes", "pronto",
+    "buenas", "buenos", "dias", "tardes", "noches", "gracias", "chao", "adios", "perdon", "disculpa", "bueno", "vale", "okey", "ok",
+    "como", "donde", "cuando", "cual", "cuales", "quien", "porque", "pero", "aqui", "alla", "esto", "eso", "esta", "este", "ese", "esa",
+    "tienen", "tiene", "tienes", "hay", "puedo", "puede", "puedes", "estoy", "estas", "esta", "soy", "eres", "mucho", "muy", "bien", "mal",
+    "nada", "todo", "todos", "cosa", "cosas", "ayuda", "ayudar", "ayudarme", "ayudarte", "nombre", "llamo", "quieres", "quisiera", "queria",
+}
 
 # ---------------------------------------------------------------- aplicación
 app = FastAPI(title="Asistente Pits Detailing")
@@ -177,9 +186,9 @@ def _equivalentes(a: str, b: str) -> bool:
 def expandir_terminos(consulta: str):
     """Devuelve (términos originales, sinónimos). Los originales pesan más al ordenar."""
     tokens = re.findall(r"\w+", plegar(consulta))
-    originales = [t for t in tokens if len(t) >= 2 and t not in PALABRAS_VACIAS]
+    originales = [t for t in tokens if len(t) >= 2 and t not in PALABRAS_VACIAS and t not in NO_PRODUCTO]
     if not originales:
-        originales = [t for t in tokens if t]
+        originales = [t for t in tokens if t and t not in NO_PRODUCTO]
     originales = list(dict.fromkeys(originales))
 
     sinonimos = []
@@ -206,7 +215,7 @@ def _vocabulario(catalogo) -> list:
     if _vocab_cache.get("clave") != clave:
         palabras = set()
         for prod in catalogo:
-            palabras.update(w for w in re.findall(r"\w+", prod["nombre_n"] + " " + prod["detalle_n"]) if len(w) >= 4)
+            palabras.update(w for w in re.findall(r"\w+", prod["nombre_n"]) if len(w) >= 4 and w not in NO_PRODUCTO)
         for grupo in grupos_sinonimos:
             palabras.update(w for w in grupo if len(w) >= 4)
         _vocab_cache["clave"], _vocab_cache["palabras"] = clave, sorted(palabras)

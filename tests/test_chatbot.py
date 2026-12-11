@@ -293,3 +293,20 @@ class TestPreguntasDeLaHora(TestChatbot):
     def test_palabras_parecidas_siguen_buscando_productos(self):
         erp.crear_producto(1, self.u, {"codigo": "H2", "nombre": "Cera Ahora Brillo", "precio": 5000, "stock": 5})
         self.assertIn("Cera Ahora Brillo", self.chat("ahora brillo"))
+
+
+class TestPalabrasSinSentido(TestChatbot):
+    """Palabras corrientes («ahora», «ahoira») no deben traer productos solo porque aparecen en alguna descripción."""
+
+    def test_palabra_corriente_o_con_error_no_trae_productos(self):
+        erp.crear_producto(1, self.u, {"codigo": "D1", "nombre": "Shampoo Desincrustante", "precio": 44990, "stock": 5,
+                                       "descripcion": "Úsalo ahora y notarás la diferencia"})
+        for q in ["ahora", "ahoira", "ahorita", "hoy", "gracias", "buenos dias"]:
+            self.app.sesiones.clear()
+            self.assertNotIn("Encontré estas opciones", self.chat(q), q)
+
+    def test_el_producto_se_sigue_encontrando_y_los_errores_de_producto_se_corrigen(self):
+        erp.crear_producto(1, self.u, {"codigo": "D2", "nombre": "Shampoo Desincrustante", "precio": 44990, "stock": 5})
+        self.assertIn("Shampoo Desincrustante", self.chat("shampoo ahora"))
+        self.app.sesiones.clear()
+        self.assertIn("Shampoo Desincrustante", self.chat("shanpoo"))
