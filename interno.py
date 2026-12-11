@@ -14,6 +14,7 @@ Seguridad (la misma que el resto del panel)
   - Una acción pendiente es de una sola persona, vence a los 5 minutos y se vuelve a revisar el permiso al confirmarla.
   - No usa servicios externos ni inteligencia artificial de terceros: reconoce frases en español con reglas simples.
 """
+import difflib
 import re
 import secrets
 import threading
@@ -31,11 +32,36 @@ _LOCK = threading.Lock()
 _PALABRAS_VACIAS = set(
     "cuanto cuantos cuanta cuantas queda quedan stock precio precios cuesta cuestan vale valen hay tienes tenemos tiene de del la el los las "
     "un una unos unas unidad unidades que cual cuales es son me dices dime dame muestrame muestra busca buscar producto productos por favor "
-    "en bodega inventario disponible disponibles ver quiero necesito saber si y o a para con lo al se tengo".split())
+    "en bodega inventario disponible disponibles ver quiero necesito saber si y o a para con lo al se tengo puedes puedo podria podrias agregar agrega sumar ingresar ajustar abrir cerrar vender vende "
+    "hacer registrar mostrar mostrarme gustaria".split())
+
+_VOCABULARIO = sorted(set("""
+    caja abrir abre abrimos cerrar cierra ajusta ajustar agrega agregar suma sumar ingresa ingresar vende vender vendi venta ventas stock precio
+    agotado agotados agotada resumen vendidos vendido alertas alerta como donde ayuda reporte reportes exportar excel compra compras proveedor
+    inventario producto productos trabajador trabajadores usuario usuarios cuanto queda quedan contrasena hola buenas descargar imprimir
+    efectivo debito credito transferencia unidades unidad""".split()))
+
+
+def _corregir(t: str) -> str:
+    """Corrige faltas de ortografía de las palabras del sistema («cajaa», «abrri»…). Los nombres de productos no se tocan."""
+    salida = []
+    for w in t.split():
+        if len(w) >= 4 and w.isalpha() and w not in _VOCABULARIO:
+            cerca = difflib.get_close_matches(w, _VOCABULARIO, n=1, cutoff=0.84)
+            if cerca:
+                w = cerca[0]
+        salida.append(w)
+    return " ".join(salida)
+
 
 _SALUDOS = {"hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "ayuda", "ayudame", "que puedes hacer", "que haces", "menu", "opciones"}
 
 _AYUDA = [
+    (("excel de caja", "pdf de caja", "csv de caja", "exportar caja", "descargar caja", "cierre de caja en", "caja en excel", "caja en pdf", "caja en csv"), "caja.ver",
+     "Para bajar una caja: en «Caja», en la lista de cierres anteriores, cada cierre tiene botones para descargarlo en Excel, CSV o PDF. Solo se puede descargar una caja ya cerrada."),
+    (("reporte", "reportes", "exportar", "excel", "pdf", "csv", "informe", "descargar"), "reportes.ver",
+     "Para un reporte: «Reportes», elige las fechas y toca «Generar reporte». Cada tabla se puede bajar en Excel, CSV o PDF. "
+     "En «Inventario» y «Ventas» también hay botones para exportar la lista. Los indicadores se comparan con el período anterior de la misma duración."),
     (("vender", "venta", "boleta", "cobrar", "registrar una venta"), "ventas.crear",
      "Para registrar una venta: entra a «Ventas» → «Nueva venta», busca el producto y toca «Agregar» (o presiona Enter). "
      "Elige el método de pago y toca «Confirmar venta». La caja tiene que estar abierta. Al terminar puedes imprimir el comprobante."),
@@ -53,12 +79,12 @@ _AYUDA = [
     (("abrir caja", "cerrar caja", "caja", "arqueo", "cierre"), "caja.operar",
      "Caja: en «Caja» usa «Abrir caja» con el dinero inicial al comenzar el día. Al terminar, cuenta el efectivo y toca «Cerrar caja» con el monto real; el sistema muestra si sobra o falta. "
      "También puedes escribirme: «abre la caja con 20000»."),
-    (("reporte", "reportes", "exportar", "excel", "pdf", "csv", "informe"), "reportes.ver",
-     "Para un reporte: «Reportes», elige las fechas y toca «Generar reporte». Cada tabla se puede bajar en Excel, CSV o PDF. "
-     "Los indicadores se comparan con el período anterior de la misma duración."),
     (("producto nuevo", "crear producto", "nuevo producto", "agregar producto", "editar producto", "catalogo"), "catalogo.editar",
      "Para crear un producto: «Catálogo» → «+ Nuevo producto». Completa nombre, precio y, si quieres que el chatbot recomiende por auto, la «Compatibilidad vehicular». "
      "Para cambiar uno existente usa «Editar»."),
+    (("trabajador", "trabajadores", "usuario", "usuarios", "empleado", "vendedor nuevo", "dar acceso", "crear cuenta"), "usuarios.gestionar",
+     "Para agregar a un trabajador: «Usuarios» → «+ Nuevo usuario». Elige su rol (vendedor, atención…) y el sistema le crea una contraseña temporal que cambia al entrar. "
+     "Solo lo puede hacer quien administra la empresa."),
     (("contrasena", "clave", "password", "cambiar mi clave"), None,
      "Para cambiar tu contraseña: toca tu nombre arriba a la derecha y elige «Cambiar contraseña»."),
 ]
@@ -174,6 +200,12 @@ def _tarjeta(c, p) -> dict:
     return {"nombre": p["nombre"], "detalle": " · ".join(det)}
 
 
+def _coincide(p, palabras) -> bool:
+    """Evita respuestas sin sentido: cada palabra buscada debe empezar alguna palabra del nombre, la marca, la categoría o el código."""
+    propias = re.findall(r"[a-z0-9]+", plegar(" ".join(str(p.get(k) or "") for k in ("nombre", "marca", "categoria", "codigo"))))
+    return all(any(x.startswith(w) for x in propias) for w in palabras)
+
+
 def _consulta_producto(c, texto: str):
     if not (_tiene(c, "catalogo.ver") or _tiene(c, "inventario.ver")):
         return _sin_permiso("consultar productos")
@@ -181,6 +213,8 @@ def _consulta_producto(c, texto: str):
     if not palabras:
         return None
     encontrados = _buscar(c, " ".join(palabras))
+    if not texto.startswith("#"):
+        encontrados = [p for p in encontrados if _coincide(p, palabras)]
     if not encontrados:
         return None
     if len(encontrados) == 1:
@@ -364,7 +398,7 @@ def responder(c, mensaje: str) -> dict:
         return _r("Escribe tu consulta, por ejemplo: «¿cuánto queda de cera?».", sugerencias=_sugerencias(c))
     if len(original) > 300:
         return _r("El mensaje es muy largo. Escríbelo más corto, por favor.")
-    t = re.sub(r"\s+", " ", plegar(original)).strip(" ¿?¡!.")
+    t = _corregir(re.sub(r"\s+", " ", plegar(original)).strip(" ¿?¡!."))
 
     if t in _SALUDOS or t.startswith(("hola", "buenas", "buenos")) and len(t.split()) <= 3:
         return _presentacion(c)
@@ -382,8 +416,8 @@ def responder(c, mensaje: str) -> dict:
     if re.search(r"\bcomo (?:esta|va|anda|quedo)\b.*\bcaja\b|\bcaja\b.*\b(?:abierta|cerrada)\b|\bestado de (?:la )?caja\b", t):
         return _caja(c)
 
-    # Ayuda de uso («cómo…»)
-    if re.search(r"\b(?:como|donde|que hago|ayuda con|pasos)\b", t):
+    # Ayuda de uso («cómo…», «quiero…», exportar, trabajadores…)
+    if re.search(r"\b(?:como|donde|que hago|ayuda|pasos|quiero|necesito|puedo|puedes|podria|se puede|me ayudas)\b|\b(?:excel|pdf|csv|exportar|descargar|trabajador(?:es)?|usuarios?)\b", t):
         r = _ayuda(c, t)
         if r:
             return r
@@ -395,7 +429,7 @@ def responder(c, mensaje: str) -> dict:
         return _alertas(c)
     if re.search(r"\bresumen\b|\bcomo vamos\b|\bcomo va\b|\bventas? de hoy\b|\bcuanto (?:vendimos|vendi|llevamos)\b|\bvendido hoy\b", t):
         return _resumen(c)
-    if re.search(r"\bcaja\b", t) and not re.search(r"\bcomo\b", t):
+    if re.search(r"\bcaja\b", t) and len(t.split()) <= 4 and not re.search(r"\bcomo\b", t):
         return _caja(c)
 
     r = _consulta_producto(c, t)

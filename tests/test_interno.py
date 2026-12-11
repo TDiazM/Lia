@@ -126,3 +126,46 @@ class TestAsistenteInterno(BaseTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestComprensionDeMensajes(BaseTest):
+    """Casos reales escritos por trabajadores: faltas de ortografía, frases sueltas y búsquedas sin sentido."""
+    def setUp(self):
+        super().setUp()
+        self.adm = ctx("cliente")
+        erp.crear_producto(1, self.adm.u, {"codigo": "S1", "nombre": "Shampoo Neutro", "precio": 5990, "stock": 8,
+                                           "descripcion": "Ideal para clima frío y para agregar brillo"})
+
+    def test_palabra_sin_relacion_no_lista_productos(self):
+        r = interno.responder(self.adm, "clima")
+        self.assertFalse(r["tarjetas"])
+        self.assertIn("No entendí", r["respuesta"])
+
+    def test_quiero_agregar_stock_explica_en_vez_de_listar(self):
+        r = interno.responder(self.adm, "quiero agregar stock")
+        self.assertFalse(r["tarjetas"])
+        self.assertIn("Inventario", r["respuesta"])
+
+    def test_agregar_trabajador_explica_usuarios(self):
+        r = interno.responder(self.adm, "quiero agregar a un trabajador")
+        self.assertIn("Nuevo usuario", r["respuesta"])
+        v = ctx("vendedor", 2)
+        self.assertIn("no tiene permiso", interno.responder(v, "quiero agregar a un trabajador")["respuesta"])
+
+    def test_faltas_de_ortografia_en_acciones(self):
+        for frase in ("abrir cajaa", "puedes abrir ccaja", "abrrir la caja"):
+            self.assertIn("Con cuánto", interno.responder(self.adm, frase)["respuesta"], frase)
+        r = interno.responder(self.adm, "agrga 3 de shampoo")
+        self.assertTrue(r["confirmar"])
+
+    def test_excel_de_caja_explica_la_descarga(self):
+        r = interno.responder(self.adm, "excel de caja")
+        self.assertIn("Excel", r["respuesta"])
+        self.assertIn("cierres", r["respuesta"])
+        self.assertIn("Reportes", interno.responder(self.adm, "como exporto en excel")["respuesta"])
+
+    def test_producto_cuyo_nombre_contiene_caja_sigue_apareciendo(self):
+        erp.crear_producto(1, self.adm.u, {"codigo": "K1", "nombre": "Caja Organizadora", "precio": 9990, "stock": 3})
+        r = interno.responder(self.adm, "cuanto cuesta la caja organizadora")
+        self.assertEqual(r["tarjetas"][0]["nombre"], "Caja Organizadora")
+        self.assertIn("$9.990", r["respuesta"])
