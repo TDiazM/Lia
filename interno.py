@@ -152,7 +152,7 @@ _AYUDA = [
     (("compra", "proveedor", "comprar mercaderia", "llego mercaderia", "recibir mercaderia"), "compras.gestionar",
      "Para registrar una compra a un proveedor: «Compras» → «+ Nueva compra», elige el proveedor, agrega los productos con cantidad y costo, y toca «Registrar compra». "
      "El stock sube solo. Si el proveedor no existe, créalo antes con «+ Nuevo proveedor»."),
-    (("ajustar", "ajuste", "contar", "conteo", "stock real", "corregir stock"), "inventario.ajustar",
+    (("ajustar", "ajuste", "contar", "conteo", "stock real", "corregir stock", "corrijo el stock", "corregir el stock"), "inventario.ajustar",
      "Para corregir el stock: «Inventario», busca el producto y usa «Ajuste» con la cantidad real que contaste. Pide un motivo y queda registrado quién lo hizo. "
      "También puedes escribirme, por ejemplo: «ajusta el stock de cera premium a 15»."),
     (("entrada", "ingresar stock", "sumar stock", "agregar stock"), "inventario.mover",
@@ -484,7 +484,7 @@ def _ayuda(c, texto: str):
     for claves, permiso, respuesta in _AYUDA:
         if any(k in texto for k in claves):
             if permiso is not None and not _tiene(c, permiso):
-                return _r(respuesta + "\n(Ojo: tu usuario hoy no tiene permiso para hacerlo; si lo necesitas, pídeselo a quien administra tu empresa.)")
+                return _r("Tu usuario no tiene permiso para esa tarea. Si la necesitas, pídeselo a quien administra tu empresa.")
             sec = _SECCION_DE.get(permiso)
             return _r(respuesta, ir={"seccion": sec[0], "etiqueta": sec[1]} if sec else None)
     return None
@@ -571,8 +571,11 @@ def _guia(c, t: str):
     if t == "pedidos de la tienda":
         return _pedidos_web(c)
     if t.startswith("ayuda: como hacer algo"):
-        return _r("¿Sobre qué necesitas ayuda? Elige un tema o escríbeme tu duda.",
-                  sugerencias=["¿Cómo registro una compra?", "¿Cómo anulo una venta?", "¿Cómo cierro la caja?", "¿Cómo exporto un reporte?", "¿Cómo agrego un trabajador?"])
+        temas = [("¿Cómo registro una venta?", "ventas.crear"), ("¿Cómo registro una compra?", "compras.gestionar"), ("¿Cómo anulo una venta?", "ventas.anular"),
+                 ("¿Cómo cierro la caja?", "caja.operar"), ("¿Cómo corrijo el stock?", "inventario.ajustar"), ("¿Cómo exporto un reporte?", "reportes.ver"),
+                 ("¿Cómo agrego un trabajador?", "usuarios.gestionar"), ("¿Cómo cambio mi contraseña?", None)]
+        # solo los temas que el usuario puede hacer: un vendedor no ve «agregar un trabajador»
+        return _r("¿Sobre qué necesitas ayuda? Elige un tema o escríbeme tu duda.", sugerencias=[t for t, perm in temas if perm is None or _tiene(c, perm)])
     return None
 
 

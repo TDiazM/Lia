@@ -441,3 +441,28 @@ class TestPedidosEnElAsistente(TestAsistenteInterno):
         self.assertIn("Ana Pérez", interno.responder(a, "pedidos de la tienda")["respuesta"])
         self.assertTrue(interno.responder(a, f"marca listo el pedido {n}")["confirmar"])
         self.assertIn("no tiene permiso", interno.responder(a, "vende 1 cera")["respuesta"])
+
+
+class TestAyudaSegunPermisos(TestAsistenteInterno):
+    def temas(self, rol, uid):
+        return interno.responder(ctx(rol, uid), "Ayuda: cómo hacer algo")["sugerencias"]
+
+    def test_vendedor_no_ve_temas_de_administracion(self):
+        t = self.temas("vendedor", 2)
+        self.assertIn("¿Cómo registro una venta?", t)
+        self.assertIn("¿Cómo cierro la caja?", t)
+        for ajeno in ("¿Cómo agrego un trabajador?", "¿Cómo registro una compra?", "¿Cómo anulo una venta?", "¿Cómo exporto un reporte?"):
+            self.assertNotIn(ajeno, t)
+
+    def test_administrador_ve_todos_los_temas_y_atencion_pocos(self):
+        self.assertIn("¿Cómo agrego un trabajador?", self.temas("cliente", 1))
+        a = self.temas("atencion", 3)
+        self.assertEqual(a, ["¿Cómo cambio mi contraseña?"])
+        self.assertNotIn("No entendí", interno.responder(ctx("atencion", 3), "¿Cómo cambio mi contraseña?")["respuesta"])
+
+    def test_cada_tema_ofrecido_se_responde_sin_pedir_permiso(self):
+        for rol, uid in (("cliente", 1), ("vendedor", 2)):
+            for tema in self.temas(rol, uid):
+                r = interno.responder(ctx(rol, uid), tema)["respuesta"]
+                self.assertNotIn("no tiene permiso", r, tema)
+                self.assertNotIn("No entendí", r, tema)
