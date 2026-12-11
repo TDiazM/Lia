@@ -393,7 +393,8 @@ _RE_TEL = re.compile(r"\+?\d[\d\s().-]{6,18}\d")
 _FUERA_DE_TEMA = re.compile(
     r"\b(clima|temperatura|pronostico|llueve|lluvia|llover|lloviendo|nublado|"
     r"que tiempo (?:hace|hara|esta|hay)|como esta el tiempo|"
-    r"fecha|que dia|dia es (?:hoy|manana)|dia de la semana|que hora|hora es|horoscopo|"
+    r"fecha|que dia|dia es (?:hoy|manana)|dia de la semana|que hora|hora es|hora|horas|horario|horarios|horoscopo|"
+    r"(?:uqe|qeu|ke|qe)\s+(?:hora|dia)|"
     r"noticias|chiste|cancion|resultado del partido|quien gano|dolar|euro|bitcoin|"
     r"receta|traduce|traduccion|capital de|presidente|"
     r"cuanto es \d)\b"

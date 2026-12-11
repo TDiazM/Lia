@@ -277,3 +277,19 @@ class TestCarritoCompartido(TestChatbot):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException):
             self.app.carrito_ver("ws", "noexiste")
+
+
+class TestPreguntasDeLaHora(TestChatbot):
+    """«hora», «uqe hora» y similares no son productos: el chat debe decir que no es su tema, no mostrar productos al azar."""
+
+    def test_hora_y_sus_errores_de_tipeo_no_buscan_productos(self):
+        erp.crear_producto(1, self.u, {"codigo": "H1", "nombre": "Asiento Mecanico", "precio": 29990, "stock": 5})
+        for q in ["hora", "uqe hora", "qué hora es", "que hora", "horario", "a qué hora abren", "qeu dia es"]:
+            self.app.sesiones.clear()
+            r = self.chat(q)
+            self.assertIn("Eso no lo tengo", r, q)
+            self.assertNotIn("Encontré estas opciones", r, q)
+
+    def test_palabras_parecidas_siguen_buscando_productos(self):
+        erp.crear_producto(1, self.u, {"codigo": "H2", "nombre": "Cera Ahora Brillo", "precio": 5000, "stock": 5})
+        self.assertIn("Cera Ahora Brillo", self.chat("ahora brillo"))
