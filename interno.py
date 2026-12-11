@@ -90,6 +90,13 @@ _AYUDA = [
 ]
 
 
+_SECCION_DE = {   # permiso -> (sección del panel, texto del botón) para llevar al trabajador directo a donde se hace la tarea
+    "ventas.crear": ("ventas", "Abrir Ventas"), "ventas.anular": ("ventas", "Abrir Ventas"), "compras.gestionar": ("compras", "Abrir Compras"),
+    "inventario.ajustar": ("inventario", "Abrir Inventario"), "inventario.mover": ("inventario", "Abrir Inventario"),
+    "caja.operar": ("caja", "Abrir Caja"), "caja.ver": ("caja", "Abrir Caja"), "reportes.ver": ("reportes", "Abrir Reportes"),
+    "catalogo.editar": ("catalogo", "Abrir Catálogo"), "usuarios.gestionar": ("usuarios", "Abrir Usuarios"),
+}
+
 # ---------------------------------------------------------------- utilidades
 def _pesos(n) -> str:
     return erp._pesos(int(n or 0))
@@ -288,8 +295,10 @@ def _caja(c):
 def _ayuda(c, texto: str):
     for claves, permiso, respuesta in _AYUDA:
         if any(k in texto for k in claves):
-            aviso = "" if permiso is None or _tiene(c, permiso) else "\n(Ojo: tu usuario hoy no tiene permiso para hacerlo; si lo necesitas, pídeselo a quien administra tu empresa.)"
-            return _r(respuesta + aviso)
+            if permiso is not None and not _tiene(c, permiso):
+                return _r(respuesta + "\n(Ojo: tu usuario hoy no tiene permiso para hacerlo; si lo necesitas, pídeselo a quien administra tu empresa.)")
+            sec = _SECCION_DE.get(permiso)
+            return _r(respuesta, ir={"seccion": sec[0], "etiqueta": sec[1]} if sec else None)
     return None
 
 
@@ -429,6 +438,14 @@ def responder(c, mensaje: str) -> dict:
     g = _guia(c, t)
     if g:
         return g
+    if re.search(r"\b(?:gracias|muchas gracias|vale|listo|perfecto|genial|ok|okey|chao|adios|hasta luego)\b", t) and len(t.split()) <= 4:
+        return _r("¡De nada! Aquí estoy para lo que necesites.", sugerencias=_menu(c)[:4])
+    if re.search(r"\b(?:no puedes|no sabes|por que no|no lo haces|no pudiste|no funciona)\b", t) and len(t.split()) <= 6:
+        return _r("Hay cosas que prefiero no hacer por ti, como crear usuarios, anular ventas o cambiar contraseñas: se hacen en su pantalla del panel y yo te explico los pasos. "
+                  "Lo que sí hago desde aquí: consultar, ajustar stock, sumar unidades, vender y abrir o cerrar la caja, siempre con tu confirmación.", sugerencias=_menu(c))
+    if re.search(r"\b(?:generar|genera|hacer|haz|sacar|saca|crear|dame|quiero|necesito)\b.*\b(?:reporte|informe)\b", t) and _tiene(c, "reportes.ver"):
+        return _r("Los reportes completos (con fechas, gráficos y descargas) se generan en la pantalla «Reportes». Desde aquí te puedo adelantar lo básico:",
+                  ir={"seccion": "reportes", "etiqueta": "Abrir Reportes"}, sugerencias=[x for x in ("Resumen de hoy", "Más vendidos", "Qué está agotado") if x in _menu(c)])
 
     # Acciones
     if re.search(r"\babr(?:e|ir|o)\b.*\bcaja\b", t):

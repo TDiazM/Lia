@@ -178,3 +178,28 @@ class TestComprensionDeMensajes(BaseTest):
         r = interno.responder(self.adm, "cuanto cuesta la caja organizadora")
         self.assertEqual(r["tarjetas"][0]["nombre"], "Caja Organizadora")
         self.assertIn("$9.990", r["respuesta"])
+
+
+class TestConversacion(BaseTest):
+    def setUp(self):
+        super().setUp()
+        self.adm = ctx("cliente")
+
+    def test_reporte_lleva_a_la_pantalla_y_no_repite_la_misma_respuesta(self):
+        a = interno.responder(self.adm, "reporte")
+        b = interno.responder(self.adm, "generar reporte")
+        self.assertEqual(a["ir"]["seccion"], "reportes")
+        self.assertEqual(b["ir"]["seccion"], "reportes")
+        self.assertNotEqual(a["respuesta"], b["respuesta"])
+
+    def test_ayuda_no_ofrece_ir_sin_permiso(self):
+        v = ctx("vendedor", 2)
+        r = interno.responder(v, "como hago un reporte")
+        self.assertIsNone(r.get("ir"))
+        self.assertIn("no tiene permiso", r["respuesta"])
+
+    def test_agradecimiento_y_reclamo_no_dan_no_entendi(self):
+        self.assertNotIn("No entendí", interno.responder(self.adm, "gracias")["respuesta"])
+        r = interno.responder(self.adm, "no puedes hacerlo")
+        self.assertNotIn("No entendí", r["respuesta"])
+        self.assertIn("Usuarios", interno.responder(self.adm, "aaagregame un usuario nuevo")["respuesta"])

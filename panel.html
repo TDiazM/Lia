@@ -1436,6 +1436,7 @@
     function pintar(r) {
       var d = burbuja('bot', r.respuesta);
       (r.tarjetas || []).forEach(function (t) { var x = document.createElement('div'); x.className = 'asis-t'; x.innerHTML = '<b>' + esc(t.nombre) + '</b><span>' + esc(t.detalle || '') + '</span>'; d.appendChild(x); });
+      if (r.ir && ctx.secciones.some(function (x) { return x.id === r.ir.seccion; })) { var fi = fila(d), bi = document.createElement('button'); bi.type = 'button'; bi.className = 'asis-si'; bi.textContent = r.ir.etiqueta; bi.addEventListener('click', function () { irA(r.ir.seccion); if (window.innerWidth <= 600) cerrar(); }); fi.appendChild(bi); }
       if (r.opciones && r.opciones.length) { var f = fila(d); r.opciones.forEach(function (o) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = o.texto; b.addEventListener('click', function () { enviar(o.mensaje, o.etiqueta || o.texto); }); f.appendChild(b); }); }
       if (r.confirmar) {
         var f2 = fila(d), si = document.createElement('button'), no = document.createElement('button');
