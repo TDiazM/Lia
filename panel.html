@@ -1453,14 +1453,24 @@
     previo.forEach(function (x) { if (x && (x.c === 'bot' || x.c === 'user') && typeof x.t === 'string') burbuja(x.c, x.t); });
     if (hist.length) saludado = true;
     function fila(d) { var f = document.createElement('div'); f.className = 'asis-fila'; d.appendChild(f); return f; }
-    function pintar(r) {
-      var d = burbuja('bot', r.respuesta);
-      (r.avisos || []).forEach(function (a) {
+    var avisosEl = null, avisosTs = 0;
+    function pintarAvisos(cont, avisos) {
+      cont.innerHTML = '';
+      avisos.forEach(function (a) {
         var x = document.createElement('div'); x.className = 'asis-av'; x.innerHTML = esc(a.texto);
         if (a.boton) { var fb = fila(x), bb = document.createElement('button'); bb.type = 'button'; bb.className = 'asis-op'; bb.textContent = a.boton.etiqueta;
           bb.addEventListener('click', function () { if (a.boton.ir) { irA(a.boton.ir.seccion); if (window.innerWidth <= 600) cerrar(); } else enviar(a.boton.mensaje, a.boton.etiqueta); }); fb.appendChild(bb); }
-        d.appendChild(x);
+        cont.appendChild(x);
       });
+      cont.setAttribute('aria-label', 'Avisos de hoy');
+    }
+    function refrescarAvisosChat() {     // los avisos del saludo se vuelven a calcular para que nunca muestren datos viejos
+      if (!avisosEl || !avisosEl.isConnected) return;
+      api('POST', '/asistente', { mensaje: 'hola' }).then(function (r) { if (avisosEl && avisosEl.isConnected) { pintarAvisos(avisosEl, r.avisos || []); avisosTs = Date.now(); } }, function () { });
+    }
+    function pintar(r) {
+      var d = burbuja('bot', r.respuesta);
+      if (r.avisos && r.avisos.length) { var cav = document.createElement('div'); d.appendChild(cav); pintarAvisos(cav, r.avisos); avisosEl = cav; avisosTs = Date.now(); }
       (r.tarjetas || []).forEach(function (t) {
         var x = document.createElement('div'); x.className = 'asis-t'; x.innerHTML = '<b>' + esc(t.nombre) + '</b><span>' + esc(t.detalle || '') + '</span>'; d.appendChild(x);
         if (t.id && t.acciones && t.acciones.length) {
@@ -1510,7 +1520,7 @@
       ocupado = true; env.disabled = true;
       api('POST', '/asistente/confirmar', { token: token, aceptar: ok }).then(function (r) {
         pintar(r); terminar();
-        if (ok && /^(Hecho|Venta N|Caja )/.test(r.respuesta)) { refrescarAlertas(); if (['inicio', 'inventario', 'ventas', 'caja', 'catalogo'].indexOf(seccion) >= 0) cargar(); }
+        if (ok && /^(Hecho|Venta N|Caja )/.test(r.respuesta)) { refrescarAlertas(); refrescarAvisosChat(); if (['inicio', 'inventario', 'ventas', 'caja', 'catalogo'].indexOf(seccion) >= 0) cargar(); }
       }, function (e) { burbuja('bot', 'No pude hacerlo: ' + e.message); terminar(); });
     }
     function saludar() {
@@ -1522,6 +1532,7 @@
     function abrir() {
       p.classList.add('abierto'); btn.style.display = 'none'; btn.setAttribute('aria-expanded', 'true');
       saludar();
+      if (avisosEl && Date.now() - avisosTs > 15000) refrescarAvisosChat();
       setTimeout(function () { inp.focus(); }, 0);
     }
     function cerrar() { p.classList.remove('abierto'); btn.style.display = ''; btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
