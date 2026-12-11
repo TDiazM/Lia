@@ -360,3 +360,35 @@ class TestCajaConOpciones(BaseTest):
         r = interno.responder(a, "abre la caja")
         self.assertFalse(r["opciones"])
         self.assertIn("no tiene permiso", r["respuesta"])
+
+
+class TestFormasDeDecirCerrarYAbrir(BaseTest):
+    def test_todas_las_formas_de_cerrar(self):
+        adm = ctx("cliente")
+        for frase in ("cerrar caja", "quiero cerrar la caja", "cierra la caja", "cierre de caja", "cerrar", "caja cerrar", "cerrar turno", "cerrrar caja"):
+            erp.abrir_caja(1, adm.u, 5000)
+            r = interno.responder(adm, frase)
+            self.assertTrue(r["opciones"], frase)
+            self.assertIn("cierras la caja", r["respuesta"], frase)
+            erp.cerrar_caja(1, adm.u, 5000)
+
+    def test_formas_de_abrir(self):
+        adm = ctx("cliente")
+        for frase in ("abrir caja", "abre la caja", "quiero abrir la caja", "abrir", "apertura de caja"):
+            r = interno.responder(adm, frase)
+            self.assertTrue(r["opciones"], frase)
+
+    def test_cerrar_con_caja_cerrada_lo_dice(self):
+        self.assertIn("ya está cerrada", interno.responder(ctx("cliente"), "cerrar caja")["respuesta"])
+
+    def test_la_palabra_caja_sola_sigue_mostrando_el_estado(self):
+        adm = ctx("cliente")
+        self.assertIn("caja está cerrada", interno.responder(adm, "caja")["respuesta"])
+
+    def test_preguntas_de_como_se_explican_no_se_ejecutan(self):
+        adm = ctx("cliente")
+        for frase in ("¿Cómo cierro la caja?", "como abro la caja", "donde cierro la caja"):
+            r = interno.responder(adm, frase)
+            self.assertFalse(r["opciones"], frase)
+            self.assertFalse(r["confirmar"], frase)
+            self.assertIn("Caja", r["respuesta"], frase)

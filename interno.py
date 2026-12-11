@@ -753,9 +753,10 @@ def responder(c, mensaje: str) -> dict:
                   ir={"seccion": "reportes", "etiqueta": "Abrir Reportes"}, sugerencias=[x for x in ("Resumen de hoy", "Más vendidos", "Qué está agotado") if x in _menu(c)])
 
     # Acciones
-    if re.search(r"\babr(?:e|ir|o)\b.*\bcaja\b", t):
+    pregunta_de_ayuda = bool(re.search(r"\b(?:como|donde|que hago|pasos)\b", t))      # «¿cómo cierro la caja?» se explica, no se ejecuta
+    if not pregunta_de_ayuda and re.search(r"\b(?:abr(?:e|ir|o|imos)|apertura)\b.*\bcaja\b|\bcaja\b.*\b(?:abrir|abre|apertura)\b|^(?:abrir|abre|apertura)$", t):
         return _a_abrir_caja(c, t)
-    if re.search(r"\bcierr(?:a|ar|o)\b.*\bcaja\b", t):
+    if not pregunta_de_ayuda and re.search(r"\b(?:cierr(?:a|e|o)|cerrar|cerremos|cierre)\b.*\bcaja\b|\bcaja\b.*\b(?:cerrar|cierra|cierre)\b|^(?:cerrar|cierra|cierre|cerrar turno|cerrar el dia|cierre del dia)$", t):
         return _a_cerrar_caja(c, t)
     m = _RE_ANULAR.search(t)
     if m:
