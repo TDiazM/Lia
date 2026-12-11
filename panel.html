@@ -74,6 +74,10 @@
   .kpis{margin-bottom:0}
   .alertas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
   .alertas li{line-height:1.4}
+  .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
+  .tab{border:1px solid var(--mint-200,#cde2c7);background:var(--cream-50,#faf7ee);color:var(--forest-900,#283627);font:inherit;font-weight:600;font-size:14px;padding:9px 16px;border-radius:999px;cursor:pointer;white-space:nowrap}
+  .tab:hover{background:var(--mint-100,#e8f2e5)}
+  .tab[aria-selected=true]{background:var(--forest-800,#5e7a5d);color:var(--cream-50,#faf7ee);border-color:var(--forest-800,#5e7a5d)}
   .nb{display:inline-block;min-width:18px;padding:1px 6px;margin-left:8px;border-radius:999px;background:#d9534f;color:#fff;font-size:11px;font-weight:700;text-align:center;vertical-align:middle}
   .lineas-compra input{width:100%;min-width:70px}
   .vuelto{font-size:17px;font-weight:700;margin:6px 0}
@@ -440,6 +444,7 @@
     if (tiene('ventas.ver')) pedir('sem', get('/inicio/semana'));
     if (tiene('caja.ver')) pedir('caja', get('/caja/actual'));
     if (tiene('derivaciones.ver')) pedir('der', get('/derivaciones/estadisticas'));
+    if (tiene('ventas.ver')) pedir('ped', get('/pedidos/resumen'));
     if (tiene('ventas.ver')) { var hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); pedir('ven', get('/ventas', { desde: hoy, hasta: hoy, estado: 'completada', por_pagina: 1 })); }
     return Promise.all(tareas).then(function (r) {
       var d = {}; claves.forEach(function (k, i) { d[k] = r[i]; });
@@ -473,6 +478,7 @@
       if (d.caja) k += kpi('Caja', d.caja.abierta ? 'Abierta' : 'Cerrada', d.caja.abierta ? 'Saldo esperado ' + clp(d.caja.totales.saldo_esperado) : 'Ábrela en «Gestión de caja»', !d.caja.abierta && tiene('ventas.crear'));
       if (d.inv) k += kpi('Productos activos', num(d.inv.activos), num(d.inv.unidades) + ' unidades') + kpi('Agotados', d.inv.agotados, '', d.inv.agotados > 0) + kpi('Stock bajo', d.inv.stock_bajo, 'bajo el mínimo', d.inv.stock_bajo > 0) +
         (d.inv.sin_inicializar ? kpi('Sin stock registrado', d.inv.sin_inicializar, 'productos por inicializar') : '');
+      if (d.ped) k += kpi('Pedidos por atender', d.ped.pendientes, d.ped.web.por_preparar + ' web por preparar · ' + d.ped.web.listos + ' listos para retirar', d.ped.pendientes > 0);
       if (d.der) k += kpi('Solicitudes pendientes', d.der.pendientes, d.der.abiertas + ' abiertas', d.der.pendientes > 0);
       if (k) h += '<h3>Tu negocio</h3><div class="grid kpis">' + k + '</div>';
       // Alertas de hoy: lo que requiere atención ahora
@@ -481,8 +487,10 @@
       if (d.alt && d.alt.agotados.length) al.push('<li>' + punto('pendiente') + '<b>' + d.alt.agotados.length + '</b> producto(s) agotado(s): ' + esc(d.alt.agotados.slice(0, 4).map(function (x) { return x.nombre; }).join(', ')) + (d.alt.agotados.length > 4 ? '…' : '') + '</li>');
       if (d.alt && d.alt.bajos.length) al.push('<li>' + punto('en_atencion') + '<b>' + d.alt.bajos.length + '</b> producto(s) con stock bajo: ' + esc(d.alt.bajos.slice(0, 4).map(function (x) { return x.nombre + ' (' + x.stock + ')'; }).join(', ')) + (d.alt.bajos.length > 4 ? '…' : '') + '</li>');
       if (d.alt && d.alt.sin_inicializar) al.push('<li>' + punto('en_atencion') + '<b>' + d.alt.sin_inicializar + '</b> producto(s) sin stock registrado.</li>');
+      if (d.ped && d.ped.web.por_preparar) al.push('<li>' + punto('pendiente') + '<b>' + d.ped.web.por_preparar + '</b> pedido(s) de la tienda web por preparar. <a href="#pedidos" data-ir="pedidos">Ver pedidos</a></li>');
+      if (d.ped && d.ped.totem_nuevos) al.push('<li>' + punto('en_atencion') + '<b>' + d.ped.totem_nuevos + '</b> pedido(s) nuevo(s) del tótem. <a href="#pedidos" data-ir="pedidos" data-tab="totem">Ver pedidos</a></li>');
       if (d.der && d.der.pendientes) al.push('<li>' + punto('pendiente') + '<b>' + d.der.pendientes + '</b> solicitud(es) de clientes esperando respuesta. <a href="#flujo" data-ir="flujo">Ver solicitudes</a></li>');
-      if (d.inv || d.caja || d.der) {
+      if (d.inv || d.caja || d.der || d.ped) {
         h += '<h3>Alertas de hoy</h3><div class="card">' + (al.length ? '<ul class="alertas">' + al.join('') + '</ul>' + (d.alt && (d.alt.agotados.length || d.alt.bajos.length) ? '<div class="row" style="margin-top:10px">' + (tiene('inventario.ver') ? '<button class="btn sec mini" data-ir="inventario">Ver inventario</button>' : '') + (tiene('compras.gestionar') ? '<button class="btn sec mini" data-ir="compras">Registrar una compra</button>' : '') + '</div>' : '') : '<p style="margin:0">' + punto('contactada') + 'Todo en orden: no hay alertas por ahora.</p>') + '</div>';
       }
       if (d.sem) {
@@ -491,7 +499,7 @@
           '<div class="card"><b>Productos más vendidos</b><div style="height:8px"></div>' + hbarras(d.sem.ventas.mas_vendidos.slice(0, 5), 'nombre', 'unidades') + '</div></div>';
       }
       setTimeout(function () {
-        Array.prototype.forEach.call($('vista').querySelectorAll('[data-ir]'), function (el) { el.addEventListener('click', function (e) { e.preventDefault(); irA(el.getAttribute('data-ir')); }); });
+        Array.prototype.forEach.call($('vista').querySelectorAll('[data-ir]'), function (el) { el.addEventListener('click', function (e) { e.preventDefault(); if (el.getAttribute('data-tab')) pedTab = el.getAttribute('data-tab'); else if (el.getAttribute('data-ir') === 'pedidos') pedTab = 'web'; irA(el.getAttribute('data-ir')); }); });
       }, 0);
       if (!d.plat && !k) h += '<div class="nota">Usa el menú de la izquierda para ir a las secciones disponibles para tu usuario.</div>';
       return h;
@@ -865,8 +873,8 @@
   // ------------------------------------------------------------ CHATBOT
   function vChatbot() {
     var puedeCfg = tiene('chatbot.configurar');
-    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; }), puedeCfg ? get('/asistente/no-entendidos').catch(function () { return null; }) : Promise.resolve(null)]).then(function (r) {
-      var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3], noEnt = r[4];
+    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; }), puedeCfg ? get('/asistente/no-entendidos').catch(function () { return null; }) : Promise.resolve(null), get('/chatbot/cotizaciones').catch(function () { return null; })]).then(function (r) {
+      var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3], noEnt = r[4], cots = r[5];
       var h = '<h2>Chatbot</h2><p class="sub">Conversaciones del asistente en el chatbot web y el tótem. El asistente usa el catálogo y el stock actualizados del ERP.</p>';
       h += '<div class="grid kpis">' + kpi('Consultas (período)', num(st.chatbot.consultas)) + kpi('Conversaciones', num(st.chatbot.conversaciones)) + (st.derivaciones ? kpi('Solicitudes derivadas', st.derivaciones.total, st.derivaciones.pendientes + ' pendientes') : '') + '</div>';
       h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:16px"><div class="card"><b>Consultas por día</b>' + barras(st.chatbot.serie, 'periodo', 'consultas') + '</div><div class="card"><b>Distribución por canal</b>' + hbarras(st.chatbot.por_canal.map(function (x) { return { canal: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'canal', 'n') + '</div></div>';
@@ -889,6 +897,12 @@
         h += '<h3>Lo que el asistente interno no entendió</h3><div class="card"><p class="sub" style="margin:0 0 10px">Frases que escribió el personal y el asistente interno no supo responder. Sirven para saber qué enseñarle.</p>' + tabla(['Frase', '#Veces', 'Última vez'], noEnt.items.map(function (x) {
           return '<tr><td>' + esc(x.frase) + '</td><td class="num">' + x.veces + '</td><td>' + fecha(x.ultima) + '</td></tr>';
         }), 'Todo lo que le han preguntado, lo ha entendido.') + '</div>';
+      }
+      if (cots) {
+        h += '<h3>Cotizaciones generadas por el chatbot</h3><div class="card"><p class="sub" style="margin:0 0 10px">Los PDF que los clientes descargaron desde el chat. Sirven para hacer seguimiento: si cotizó, es una venta posible.</p>' + tabla(['N°', 'Fecha', 'Canal', 'Productos', '#Total', 'PDF'], cots.cotizaciones.map(function (c) {
+          return '<tr><td>' + c.id + '</td><td>' + fecha(c.creada) + '</td><td>' + esc(CANAL[c.canal] || c.canal) + '</td><td>' + c.items.map(function (i) { return esc(i.nombre); }).join('<br>') + '</td><td class="num">' + clp(c.total) + '</td><td>' +
+            (c.archivo ? '<a href="/api/pdf/' + encodeURIComponent(c.archivo) + '" target="_blank" rel="noopener">Descargar</a>' : '—') + '</td></tr>';
+        }), 'Todavía no hay cotizaciones.') + '</div>';
       }
       h += '<h3>Conversaciones recientes</h3><div class="card">' + tabla(['Fecha', 'Canal', '#Mensajes', 'Último mensaje', ''], conv.map(function (c) {
         return '<tr><td>' + fecha(c.actualizada) + '</td><td>' + esc(CANAL[c.canal] || c.canal) + '</td><td class="num">' + c.n_mensajes + '</td><td>' + esc((c.ultimo_mensaje || '').slice(0, 90)) + '</td><td class="num"><button class="btn sec mini" data-cv="' + c.id + '">Ver</button></td></tr>';
@@ -914,6 +928,91 @@
       return h;
     });
   }
+
+  // ------------------------------------------------------------ PEDIDOS (tienda en línea y tótem)
+  var pedTab = 'web', pedEstado = 'activos', pedQ = '', pedPag = 1, pedResumen = { pendientes: 0 };
+  var ESTADO_TOTEM = ['Pedido recibido', 'En preparación', 'Listo para retirar', 'Entregado'];
+  function vPedidos() {
+    var h = '<div class="top"><div><h2>Pedidos</h2><p class="sub">Lo que piden tus clientes: desde la tienda en línea y desde el tótem. Los pedidos web ya descontaron el stock; el cliente los retira en la tienda y paga ahí.</p></div></div>';
+    h += '<div class="tabs" role="tablist"><button class="tab" role="tab" data-pt="web" aria-selected="' + (pedTab === 'web') + '">Tienda web' + (pedResumen.web && pedResumen.web.por_preparar ? '<span class="nb">' + pedResumen.web.por_preparar + '</span>' : '') + '</button>' +
+      '<button class="tab" role="tab" data-pt="totem" aria-selected="' + (pedTab === 'totem') + '">Tótem' + (pedResumen.totem_nuevos ? '<span class="nb">' + pedResumen.totem_nuevos + '</span>' : '') + '</button></div>';
+    h += '<div id="ped-cuerpo"><div class="vacio">Cargando…</div></div>';
+    setTimeout(function () {
+      Array.prototype.forEach.call($('vista').querySelectorAll('[data-pt]'), function (b) { b.addEventListener('click', function () { pedTab = b.getAttribute('data-pt'); pedPag = 1; cargar(); }); });
+      pintarPedidos();
+    }, 0);
+    return Promise.resolve(h);
+  }
+  function pintarPedidos() {
+    var cont = $('ped-cuerpo'); if (!cont) return Promise.resolve();
+    var tarea = pedTab === 'web' ? pintarPedidosWeb(cont) : pintarPedidosTotem(cont);
+    return tarea.then(function () { refrescarPedidosResumen(); }, function (e) { if (cont.isConnected) cont.innerHTML = '<div class="aviso"><b>No se pudo cargar.</b> ' + esc(e.message) + '</div>'; });
+  }
+  function pintarPedidosWeb(cont) {
+    return get('/pedidos/web', { estado: pedEstado, q: pedQ, pagina: pedPag, por_pagina: 25 }).then(function (r) {
+      var puedeEstado = tiene('ventas.crear'), puedeAnular = tiene('ventas.anular');
+      var cls = { por_preparar: 'b-ama', listo: '', retirado: 'b-gris', anulado: 'b-rojo' };
+      var enfocado = document.activeElement && document.activeElement.id === 'ped-q';
+      var h = '<div class="card"><div class="filtros"><label>Mostrar<select id="ped-e">' + opciones([['activos', 'Por atender (por preparar y listos)'], ['por_preparar', 'Por preparar'], ['listo', 'Listos para retirar'], ['retirado', 'Retirados'], ['anulado', 'Anulados'], ['todos', 'Todos']], pedEstado) + '</select></label>' +
+        '<label>Buscar<input id="ped-q" type="search" placeholder="N° de pedido, nombre o contacto" value="' + esc(pedQ) + '"></label></div></div>';
+      h += '<div class="card" style="margin-top:12px">' + paginador(r.total, r.pagina, r.por_pagina, function (n) { pedPag = n; pintarPedidos(); }, 'ped-pag', 'Pedidos de la tienda web') +
+        tabla(['N°', 'Fecha', 'Cliente', 'Productos', '#Total', 'Estado', ''], r.items.map(function (p) {
+          var acc = '';
+          if (p.estado === 'por_preparar' && puedeEstado) acc += '<button class="btn mini" data-pe="listo" data-id="' + p.id + '">Marcar listo</button> ';
+          if ((p.estado === 'por_preparar' || p.estado === 'listo') && puedeEstado) acc += '<button class="btn mini' + (p.estado === 'listo' ? '' : ' sec') + '" data-pe="retirado" data-id="' + p.id + '">Marcar retirado</button> ';
+          if ((p.estado === 'por_preparar' || p.estado === 'listo') && puedeAnular) acc += '<button class="btn mini peligro" data-pa="' + p.id + '" data-n="' + p.numero + '">Anular</button>';
+          return '<tr><td>#' + p.numero + '</td><td>' + fecha(p.creada) + '</td><td><b>' + esc(p.nombre) + '</b><br><span class="sub" style="margin:0">' + esc(p.contacto) + '</span></td><td>' +
+            p.items.map(function (i) { return esc(i.cantidad) + '× ' + esc(i.nombre); }).join('<br>') + '</td><td class="num">' + clp(p.total) + '</td><td>' + badge(p.estado_texto, cls[p.estado]) +
+            (p.estado === 'anulado' && p.motivo_anulacion ? '<br><span class="sub" style="margin:0">' + esc(p.motivo_anulacion) + '</span>' : '') + '</td><td>' + acc + '</td></tr>';
+        }), pedEstado === 'activos' && !pedQ ? 'No hay pedidos por atender. Cuando un cliente lance un pedido en la tienda, aparecerá aquí.' : 'No hay pedidos con ese filtro.') + '</div>';
+      if (!cont.isConnected || pedTab !== 'web') return;
+      var anterior = $('ped-q') ? $('ped-q').selectionStart : null;
+      cont.innerHTML = h;
+      var q = $('ped-q'); if (enfocado && q) { q.focus(); try { q.setSelectionRange(anterior, anterior); } catch (e) {} }
+      $('ped-e').addEventListener('change', function () { pedEstado = this.value; pedPag = 1; pintarPedidos(); });
+      var t; q.addEventListener('input', function () { clearTimeout(t); var v = this.value; t = setTimeout(function () { pedQ = v.trim(); pedPag = 1; pintarPedidos(); }, 350); });
+      Array.prototype.forEach.call(cont.querySelectorAll('[data-pe]'), function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('POST', '/pedidos/web/' + b.getAttribute('data-id') + '/estado', { estado: b.getAttribute('data-pe') }).then(function () { toast(b.getAttribute('data-pe') === 'listo' ? 'Pedido marcado como listo para retirar' : 'Pedido marcado como retirado'); pintarPedidos(); }, function (e) { b.disabled = false; toast(e.message, true); });
+        });
+      });
+      Array.prototype.forEach.call(cont.querySelectorAll('[data-pa]'), function (b) {
+        b.addEventListener('click', function () {
+          confirmar('Anular pedido N° ' + b.getAttribute('data-n'), 'Se anula la venta y las unidades vuelven al inventario. Úsalo si el cliente no retiró el pedido o lo canceló. Queda registrado y no se puede deshacer.', 'Anular pedido', function (motivo) {
+            return api('POST', '/pedidos/web/' + b.getAttribute('data-pa') + '/anular', { motivo: motivo }).then(function () { toast('Pedido anulado y stock devuelto'); pintarPedidos(); });
+          }, 'Motivo de la anulación');
+        });
+      });
+    });
+  }
+  function pintarPedidosTotem(cont) {
+    return get('/pedidos/totem').then(function (r) {
+      var puede = tiene('ventas.crear');
+      var h = '<div class="card"><div class="row" style="justify-content:space-between"><b>Pedidos del tótem</b><a class="btn sec mini" href="/bodega" target="_blank" rel="noopener">Abrir el panel de bodega ↗</a></div>' +
+        tabla(['N°', 'Fecha', 'Productos', '#Total', 'Estado', ''], r.pedidos.map(function (p) {
+          var sig = p.estado < 3 && !p.archivado && puede ? '<button class="btn mini" data-pt-n="' + p.numero + '" data-pt-e="' + (p.estado + 1) + '">Pasar a «' + esc(ESTADO_TOTEM[p.estado + 1]) + '»</button>' : '';
+          return '<tr><td>#' + p.numero + '</td><td>' + fecha(p.creado) + '</td><td>' + p.items.map(function (i) { return esc(i.cant) + '× ' + esc(i.nombre); }).join('<br>') + '</td><td class="num">' + clp(p.total) + '</td><td>' +
+            esc(ESTADO_TOTEM[p.estado] || p.estado) + (p.archivado ? ' ' + badge('archivado', 'b-gris') : '') + '</td><td>' + sig + '</td></tr>';
+        }), 'Todavía no hay pedidos del tótem.') + '</div>';
+      if (!cont.isConnected || pedTab !== 'totem') return;
+      cont.innerHTML = h;
+      Array.prototype.forEach.call(cont.querySelectorAll('[data-pt-n]'), function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('POST', '/pedidos/totem/' + b.getAttribute('data-pt-n') + '/estado', { estado: Number(b.getAttribute('data-pt-e')) }).then(function () { pintarPedidos(); }, function (e) { b.disabled = false; toast(e.message, true); });
+        });
+      });
+    });
+  }
+  function refrescarPedidosResumen() {
+    if (!ctx || !tiene('ventas.ver')) return;
+    get('/pedidos/resumen').then(function (r) { var antes = pedResumen.pendientes; pedResumen = r; if (r.pendientes !== antes) pintarMenu(); }, function () { });
+  }
+  setInterval(function () {
+    if (!ctx || document.hidden) return;
+    if (seccion === 'pedidos' && $('ped-cuerpo') && !document.querySelector('.fondo') && !(document.activeElement && document.activeElement.id === 'ped-q')) pintarPedidos(); else refrescarPedidosResumen();
+  }, 15000);
 
   // ------------------------------------------------------------ COMPRAS Y PROVEEDORES
   var comFiltros = {}, comPag = 1, proveedores = [];
@@ -1373,9 +1472,9 @@
   }
 
   // ------------------------------------------------------------ navegación y arranque
-  var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
+  var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
   function cargar() {
-    var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas();
+    var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas(); refrescarPedidosResumen();
     Promise.resolve().then(function () { return VISTAS[seccion](); }).then(function (html) {
       if (mi !== seq) return; $vista.innerHTML = html; window.scrollTo(0, 0); prepararFechas($vista);
     }, function (e) { if (mi === seq) $vista.innerHTML = e.status === 403 ? '<div class="aviso"><b>Sin permiso.</b> ' + esc(e.message) + '</div>' : '<div class="aviso"><b>No se pudo cargar.</b> ' + esc(e.message) + '</div>'; });
@@ -1391,7 +1490,7 @@
     get('/inventario/alertas').then(function (a) { var n = a.agotados.length + a.bajos.length; if (n !== alertasN) { alertasN = n; pintarMenu(); } }, function () { });
   }
   function pintarMenu() {
-    $('menu').innerHTML = ctx.secciones.map(function (s) { return '<button data-s="' + esc(s.id) + '"' + (s.id === seccion ? ' aria-current="page"' : '') + '>' + esc(s.etiqueta) + (s.id === 'inventario' && alertasN ? '<span class="nb" title="Productos agotados o con stock bajo">' + alertasN + '</span>' : '') + '</button>'; }).join('');
+    $('menu').innerHTML = ctx.secciones.map(function (s) { return '<button data-s="' + esc(s.id) + '"' + (s.id === seccion ? ' aria-current="page"' : '') + '>' + esc(s.etiqueta) + (s.id === 'inventario' && alertasN ? '<span class="nb" title="Productos agotados o con stock bajo">' + alertasN + '</span>' : '') + (s.id === 'pedidos' && pedResumen.pendientes ? '<span class="nb" title="Pedidos esperando al equipo">' + pedResumen.pendientes + '</span>' : '') + '</button>'; }).join('');
     Array.prototype.forEach.call($('menu').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { irA(b.getAttribute('data-s')); }); });
   }
   function pintarEncabezado() {
@@ -1406,7 +1505,7 @@
     var s = $('sel-emp'); if (s) s.addEventListener('change', function () { empAdmin = this.value; recargarContexto(); });
     var en = ['<a href="/chatbot">Chatbot de demostración</a>'];
     if (admin) en.unshift('<a href="/admin">Panel de plataforma</a>');
-    if (ctx.usuario.rol === 'cliente' || admin) en.unshift('<a href="/cliente">Panel del cliente</a>');
+    if (admin) en.unshift('<a href="/cliente">Vista de soporte de un cliente</a>');
     $('enlaces').innerHTML = en.join('');
   }
   function formClave(forzado) {

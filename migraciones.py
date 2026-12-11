@@ -256,6 +256,16 @@ CREATE TABLE IF NOT EXISTS asistente_no_entendido (
     creado TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_asist_noent ON asistente_no_entendido(empresa_id, creado);
+
+CREATE TABLE IF NOT EXISTS tienda_pedidos (
+    venta_id INTEGER PRIMARY KEY REFERENCES erp_ventas(id),
+    empresa_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL DEFAULT '',
+    contacto TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT 'por_preparar' CHECK (estado IN ('por_preparar','listo','retirado')),
+    actualizado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tienda_ped ON tienda_pedidos(empresa_id, estado);
 """
 
 CONFIG_EMPRESA_POR_DEFECTO = {

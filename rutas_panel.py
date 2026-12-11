@@ -252,6 +252,52 @@ def registrar(app):
         c = _contexto(request, "ventas.anular", mutar=True)
         return erp.anular_venta(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
 
+    # ================================================================ pedidos (tienda en línea y tótem) y cotizaciones
+    @app.get(P + "/pedidos/resumen")
+    @api
+    def pedidos_resumen(request: Request):
+        c = _contexto(request, "ventas.ver")
+        web = tienda.resumen_pedidos(c.emp)
+        totem = [p for p in plataforma.listar_pedidos_activos(200, c.emp) if p["estado"] == 0]
+        return {"web": web, "totem_nuevos": len(totem), "pendientes": web["por_preparar"] + len(totem)}
+
+    @app.get(P + "/pedidos/web")
+    @api
+    def pedidos_web_listar(request: Request):
+        c = _contexto(request, "ventas.ver")
+        return tienda.listar_pedidos(c.emp, _q(request))
+
+    @app.post(P + "/pedidos/web/{vid}/estado")
+    @api
+    def pedidos_web_estado(vid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "ventas.crear", mutar=True)
+        return tienda.cambiar_estado(c.emp, c.u, vid, str(_cuerpo(datos).get("estado") or ""), c.ip)
+
+    @app.post(P + "/pedidos/web/{vid}/anular")
+    @api
+    def pedidos_web_anular(vid: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "ventas.anular", mutar=True)
+        return tienda.anular_pedido(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
+
+    @app.get(P + "/pedidos/totem")
+    @api
+    def pedidos_totem_listar(request: Request):
+        c = _contexto(request, "ventas.ver")
+        return {"pedidos": plataforma.listar_pedidos_todos(100, c.emp)}
+
+    @app.post(P + "/pedidos/totem/{numero}/estado")
+    @api
+    def pedidos_totem_estado(numero: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "ventas.crear", mutar=True)
+        estado = base.entero(_cuerpo(datos).get("estado"), "Estado", 0, 3)
+        return plataforma.cambiar_estado_pedido(numero, estado, c.emp)
+
+    @app.get(P + "/chatbot/cotizaciones")
+    @api
+    def chatbot_cotizaciones(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        return {"cotizaciones": plataforma.listar_cotizaciones(50, c.emp)}
+
     # ================================================================ proveedores y compras
     @app.get(P + "/proveedores")
     @api

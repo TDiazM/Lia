@@ -100,6 +100,7 @@ SECCIONES = [
     ("inventario", "Inventario", "inventario.ver", None),
     ("compras", "Compras y proveedores", "compras.ver", None),
     ("ventas", "Ventas", "ventas.ver", None),
+    ("pedidos", "Pedidos", "ventas.ver", None),
     ("caja", "Gestión de caja", "caja.ver", None),
     ("chatbot", "Chatbot", "chatbot.ver", None),
     ("flujo", "Flujo de atención", "derivaciones.ver", {"flujo"}),

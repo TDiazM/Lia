@@ -392,3 +392,44 @@ class TestFormasDeDecirCerrarYAbrir(BaseTest):
             self.assertFalse(r["opciones"], frase)
             self.assertFalse(r["confirmar"], frase)
             self.assertIn("Caja", r["respuesta"], frase)
+
+
+class TestPedidosEnElAsistente(TestAsistenteInterno):
+    def pedido(self, nombre="Ana Pérez", cant=1):
+        import tienda
+        return tienda.crear_pedido(1, {"nombre": nombre, "contacto": "ana@correo.cl", "items": [{"id": self.p3["id"], "cantidad": cant}]})
+
+    def test_aviso_y_menu_cuando_hay_pedidos_web(self):
+        self.assertFalse([a for a in interno.responder(self.adm, "hola")["avisos"] if "pedido" in a["texto"]])
+        self.pedido()
+        h = interno.responder(self.adm, "hola")
+        self.assertTrue([a for a in h["avisos"] if "1 pedido(s) de la tienda web" in a["texto"]])
+        self.assertIn("Pedidos de la tienda", h["sugerencias"])
+        self.assertLessEqual(len(h["sugerencias"]), 8)
+        for op in h["sugerencias"]:
+            self.assertNotIn("No entendí", interno.responder(self.adm, op)["respuesta"], op)
+
+    def test_lista_los_pedidos_con_botones_para_avanzarlos(self):
+        n = self.pedido()["numero"]
+        for frase in ("pedidos de la tienda", "pedidos web", "hay pedidos nuevos?", "ver pedidos pendientes"):
+            r = interno.responder(self.adm, frase)
+            self.assertIn("Ana Pérez", r["respuesta"], frase)
+            self.assertEqual(r["opciones"][0]["mensaje"], f"marca listo el pedido {n}")
+
+    def test_marcar_listo_y_retirado_pide_confirmacion(self):
+        import tienda
+        n = self.pedido()["numero"]
+        r = interno.responder(self.adm, f"marca listo el pedido {n}")
+        self.assertTrue(r["confirmar"])
+        self.assertEqual(tienda.resumen_pedidos(1)["por_preparar"], 1)                 # aún no cambia nada
+        interno.confirmar(self.adm, r["confirmar"]["token"], True)
+        self.assertEqual(tienda.resumen_pedidos(1)["listos"], 1)
+        r = interno.responder(self.adm, f"el pedido {n} fue retirado")
+        interno.confirmar(self.adm, r["confirmar"]["token"], True)
+        self.assertEqual(tienda.resumen_pedidos(1)["retirados"], 1)
+        self.assertIn("ya no se puede", interno.responder(self.adm, f"marca listo el pedido {n}")["respuesta"])
+
+    def test_pedido_inexistente_y_sin_permiso(self):
+        self.assertIn("No encontré", interno.responder(self.adm, "marca listo el pedido 999")["respuesta"])
+        a = ctx("atencion", 3)
+        self.assertIn("no tiene permiso", interno.responder(a, "pedidos de la tienda")["respuesta"])

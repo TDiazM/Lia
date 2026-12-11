@@ -17,7 +17,7 @@ import re
 
 import base
 import erp
-from base import ErrorNegocio, entero, lectura, plegar, una_linea
+from base import ErrorNegocio, ahora_iso, auditar, entero, lectura, plegar, transaccion, una_linea
 from erp import _like
 
 POR_PAGINA_MAX = 48
@@ -132,6 +132,103 @@ def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
     usuario = {"id": None, "usuario": VENDEDOR_TIENDA, "rol": "tienda", "empresa_id": empresa_id}
     v = erp.crear_venta(empresa_id, usuario, {"metodo_pago": "otro", "cliente": cliente,
                                               "items": [{"producto_id": pid, "cantidad": n} for pid, n in pedido.items()]}, set(), ip, exigir_caja=False)
+    with transaccion() as c:
+        c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, nombre, contacto, estado, actualizado) VALUES (?,?,?,?,?,?)",
+                  (v["id"], empresa_id, nombre, contacto, "por_preparar", ahora_iso()))
     return {"ok": True, "numero": v["numero"], "total": v["total"], "cliente": nombre, "contacto": contacto,
             "items": [{"nombre": i["nombre"], "cantidad": i["cantidad"], "precio": i["precio_unitario"], "subtotal": i["subtotal"]} for i in v["items"]],
             "mensaje": "Pedido registrado. Retíralo en la tienda indicando este número; el pago se realiza al retirar."}
+
+
+# ================================================================ gestión de los pedidos (panel de gestión)
+ESTADOS = {"por_preparar": "Por preparar", "listo": "Listo para retirar", "retirado": "Retirado", "anulado": "Anulado"}
+_ESTADO_SQL = "CASE WHEN v.estado = 'anulada' THEN 'anulado' ELSE COALESCE(t.estado, 'por_preparar') END"
+_DE_LA_TIENDA = "v.empresa_id = ? AND v.vendedor = ? AND v.vendedor_id IS NULL"
+
+
+def _contacto_de(fila) -> tuple:
+    if fila["t_nombre"]:
+        return fila["t_nombre"], fila["t_contacto"]
+    nombre, _, contacto = (fila["cliente"] or "").partition(" · ")      # pedidos anteriores al registro de estados
+    return nombre, contacto
+
+
+def listar_pedidos(empresa_id: int, f: dict) -> dict:
+    """Pedidos de la tienda en línea. Por defecto solo los que siguen abiertos (por preparar y listos para retirar)."""
+    donde, params = [_DE_LA_TIENDA], [empresa_id, VENDEDOR_TIENDA]
+    estado = str(f.get("estado") or "activos").strip()
+    if estado == "activos":
+        donde.append(f"{_ESTADO_SQL} IN ('por_preparar','listo')")
+    elif estado in ESTADOS:
+        donde.append(f"{_ESTADO_SQL} = ?")
+        params.append(estado)
+    elif estado != "todos":
+        raise ErrorNegocio("Estado no válido.")
+    q = str(f.get("q") or "").strip()[:60]
+    if q:
+        if q.lstrip("#").isdigit():
+            donde.append("v.numero = ?")
+            params.append(int(q.lstrip("#")))
+        else:
+            donde.append("(LOWER(COALESCE(t.nombre, v.cliente)) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(t.contacto, '')) LIKE ? ESCAPE '\\')")
+            params += [_like(q.lower())] * 2
+    pagina = max(1, entero(f.get("pagina") or 1, "Página", 1, 100000))
+    por = entero(f.get("por_pagina") or 25, "Tamaño de página", 1, 100)
+    sql = " FROM erp_ventas v LEFT JOIN tienda_pedidos t ON t.venta_id = v.id WHERE " + " AND ".join(donde)
+    with lectura() as c:
+        total = c.execute("SELECT COUNT(*)" + sql, params).fetchone()[0]
+        filas = c.execute(f"SELECT v.id, v.numero, v.cliente, v.total, v.creada, v.motivo_anulacion, {_ESTADO_SQL} estado, t.nombre t_nombre, t.contacto t_contacto, t.actualizado" +
+                          sql + " ORDER BY v.id DESC LIMIT ? OFFSET ?", params + [por, (pagina - 1) * por]).fetchall()
+        ids = [x["id"] for x in filas]
+        items = {}
+        if ids:
+            for it in c.execute("SELECT venta_id, nombre, cantidad, precio_unitario FROM erp_venta_items WHERE venta_id IN (" + ",".join("?" * len(ids)) + ") ORDER BY id", ids).fetchall():
+                items.setdefault(it["venta_id"], []).append({"nombre": it["nombre"], "cantidad": it["cantidad"], "precio": it["precio_unitario"]})
+    salida = []
+    for x in filas:
+        nombre, contacto = _contacto_de(x)
+        salida.append({"id": x["id"], "numero": x["numero"], "nombre": nombre, "contacto": contacto, "total": x["total"], "creada": x["creada"],
+                       "estado": x["estado"], "estado_texto": ESTADOS[x["estado"]], "motivo_anulacion": x["motivo_anulacion"], "items": items.get(x["id"], [])})
+    return {"total": total, "pagina": pagina, "por_pagina": por, "items": salida}
+
+
+def resumen_pedidos(empresa_id: int) -> dict:
+    """Cuántos pedidos de la tienda esperan al equipo: sirve para el aviso del Inicio, la insignia del menú y el asistente interno."""
+    with lectura() as c:
+        filas = c.execute(f"SELECT {_ESTADO_SQL} e, COUNT(*) n FROM erp_ventas v LEFT JOIN tienda_pedidos t ON t.venta_id = v.id WHERE {_DE_LA_TIENDA} GROUP BY e",
+                          (empresa_id, VENDEDOR_TIENDA)).fetchall()
+    por = {x["e"]: x["n"] for x in filas}
+    return {"por_preparar": por.get("por_preparar", 0), "listos": por.get("listo", 0), "retirados": por.get("retirado", 0), "anulados": por.get("anulado", 0)}
+
+
+def cambiar_estado(empresa_id: int, usuario: dict, venta_id: int, estado: str, ip: str = "") -> dict:
+    """Mueve un pedido entre «por preparar», «listo para retirar» y «retirado». Para cancelarlo se usa anular_pedido."""
+    if estado not in ("por_preparar", "listo", "retirado"):
+        raise ErrorNegocio("Estado no válido.")
+    with transaccion() as c:
+        v = c.execute(f"SELECT v.id, v.numero, v.estado venta, COALESCE(t.estado, 'por_preparar') actual FROM erp_ventas v LEFT JOIN tienda_pedidos t ON t.venta_id = v.id "
+                      f"WHERE v.id = ? AND {_DE_LA_TIENDA}", (venta_id, empresa_id, VENDEDOR_TIENDA)).fetchone()
+        if v is None:
+            raise ErrorNegocio("Pedido no encontrado.", 404)
+        if v["venta"] == "anulada":
+            raise ErrorNegocio("Ese pedido está anulado.", 409)
+        if v["actual"] == "retirado" and estado != "retirado":
+            raise ErrorNegocio("Ese pedido ya fue retirado.", 409)
+        if v["actual"] != estado:
+            c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, estado, actualizado) VALUES (?,?,?,?) "
+                      "ON CONFLICT (venta_id) DO UPDATE SET estado = excluded.estado, actualizado = excluded.actualizado", (venta_id, empresa_id, estado, ahora_iso()))
+            auditar(c, empresa_id, usuario, "pedido_web.estado", "venta", venta_id, {"numero": v["numero"], "de": v["actual"], "a": estado}, ip)
+    return {"ok": True, "id": venta_id, "numero": v["numero"], "estado": estado, "estado_texto": ESTADOS[estado]}
+
+
+def anular_pedido(empresa_id: int, usuario: dict, venta_id: int, motivo: str, ip: str = "") -> dict:
+    """Cancela el pedido: anula la venta y las unidades vuelven al inventario."""
+    with lectura() as c:
+        v = c.execute(f"SELECT COALESCE(t.estado, 'por_preparar') actual FROM erp_ventas v LEFT JOIN tienda_pedidos t ON t.venta_id = v.id WHERE v.id = ? AND {_DE_LA_TIENDA}",
+                      (venta_id, empresa_id, VENDEDOR_TIENDA)).fetchone()
+    if v is None:
+        raise ErrorNegocio("Pedido no encontrado.", 404)
+    if v["actual"] == "retirado":
+        raise ErrorNegocio("Ese pedido ya fue retirado. Si el cliente lo devuelve, anula la venta desde «Ventas».", 409)
+    erp.anular_venta(empresa_id, usuario, venta_id, motivo, ip)
+    return {"ok": True, "id": venta_id, "estado": "anulado", "estado_texto": ESTADOS["anulado"]}

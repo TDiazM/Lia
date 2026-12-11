@@ -125,3 +125,66 @@ class TestTienda(BaseTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGestionDePedidos(TestTienda):
+    def pedido(self, nombre="Ana Pérez", cant=2, pid=None):
+        return tienda.crear_pedido(1, {"nombre": nombre, "contacto": "ana@correo.cl", "items": [{"id": pid or self.sh["id"], "cantidad": cant}]})
+
+    def venta_id(self, numero):
+        return erp.listar_ventas(1, {"numero": numero})["items"][0]["id"]
+
+    def test_pedido_nuevo_aparece_por_preparar_con_sus_datos(self):
+        r = self.pedido()
+        lista = tienda.listar_pedidos(1, {})
+        self.assertEqual(lista["total"], 1)
+        p = lista["items"][0]
+        self.assertEqual((p["numero"], p["estado"], p["nombre"], p["contacto"]), (r["numero"], "por_preparar", "Ana Pérez", "ana@correo.cl"))
+        self.assertEqual(p["items"][0]["cantidad"], 2)
+        self.assertEqual(tienda.resumen_pedidos(1)["por_preparar"], 1)
+
+    def test_las_ventas_normales_no_son_pedidos_web(self):
+        erp.abrir_caja(1, self.u, 0)
+        erp.crear_venta(1, self.u, {"metodo_pago": "efectivo", "items": [{"producto_id": self.ce["id"], "cantidad": 1}]}, {"ventas.crear"})
+        self.assertEqual(tienda.listar_pedidos(1, {"estado": "todos"})["total"], 0)
+
+    def test_flujo_por_preparar_listo_retirado(self):
+        vid = self.venta_id(self.pedido()["numero"])
+        self.assertEqual(tienda.cambiar_estado(1, self.u, vid, "listo")["estado_texto"], "Listo para retirar")
+        self.assertEqual(tienda.resumen_pedidos(1), {"por_preparar": 0, "listos": 1, "retirados": 0, "anulados": 0})
+        tienda.cambiar_estado(1, self.u, vid, "retirado")
+        self.assertEqual(tienda.listar_pedidos(1, {})["total"], 0)                      # ya no está entre los abiertos
+        self.assertEqual(tienda.listar_pedidos(1, {"estado": "retirado"})["total"], 1)
+        with self.assertRaises(ErrorNegocio):
+            tienda.cambiar_estado(1, self.u, vid, "listo")                              # un retirado no vuelve atrás
+
+    def test_anular_devuelve_el_stock_y_queda_anulado(self):
+        vid = self.venta_id(self.pedido(cant=3)["numero"])
+        self.assertEqual(erp.obtener_producto(1, self.sh["id"])["stock"], 7)
+        tienda.anular_pedido(1, self.u, vid, "El cliente no pasó a retirar")
+        self.assertEqual(erp.obtener_producto(1, self.sh["id"])["stock"], 10)
+        self.assertEqual(tienda.listar_pedidos(1, {"estado": "anulado"})["items"][0]["estado"], "anulado")
+        with self.assertRaises(ErrorNegocio):
+            tienda.cambiar_estado(1, self.u, vid, "listo")
+
+    def test_no_se_anula_un_pedido_retirado_ni_sin_motivo(self):
+        vid = self.venta_id(self.pedido()["numero"])
+        with self.assertRaises(ErrorNegocio):
+            tienda.anular_pedido(1, self.u, vid, "x")
+        tienda.cambiar_estado(1, self.u, vid, "retirado")
+        with self.assertRaises(ErrorNegocio):
+            tienda.anular_pedido(1, self.u, vid, "Motivo suficiente")
+
+    def test_buscar_por_numero_o_nombre_y_estado_invalido(self):
+        a = self.pedido("Ana Pérez"); b = self.pedido("Beto Soto")
+        self.assertEqual([x["nombre"] for x in tienda.listar_pedidos(1, {"q": "beto"})["items"]], ["Beto Soto"])
+        self.assertEqual(tienda.listar_pedidos(1, {"q": "#%d" % a["numero"]})["items"][0]["nombre"], "Ana Pérez")
+        with self.assertRaises(ErrorNegocio):
+            tienda.listar_pedidos(1, {"estado": "otro"})
+
+    def test_pedido_inexistente_o_de_otra_empresa(self):
+        with self.assertRaises(ErrorNegocio):
+            tienda.cambiar_estado(1, self.u, 99999, "listo")
+        vid = self.venta_id(self.pedido()["numero"])
+        with self.assertRaises(ErrorNegocio):
+            tienda.cambiar_estado(2, self.u, vid, "listo")

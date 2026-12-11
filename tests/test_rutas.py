@@ -381,3 +381,49 @@ class TestTiendaRutas(RutasBase):
         admin = {"id": 99, "usuario": "root", "rol": "admin", "empresa_id": None}
         r = empresas.crear(admin, {"codigo": "solochat", "nombre": "Solo Chat", "modulos": ["chatbot"], "admin_usuario": "sc_admin"})
         self.assertEqual(self.codigo("GET", "/api/tienda/productos", query="empresa=solochat"), 404)
+
+
+class TestPedidosPanelRutas(RutasBase):
+    def setUp(self):
+        super().setUp()
+        rutas_panel._PEDIDOS_IP.clear()
+        u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        self.p = erp.crear_producto(1, u, {"codigo": "P1", "nombre": "Cera Pedido", "precio": 10000, "stock": 20})
+        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
+        self.numero = r["numero"]
+        self.adm = self.token(self.usuario("jefe", "cliente"))
+        self.vend = self.token(self.usuario("vend", "vendedor"))
+        self.aten = self.token(self.usuario("aten", "atencion"))
+
+    def vid(self):
+        return self.llamar("GET", "/api/panel/pedidos/web", self.adm)["items"][0]["id"]
+
+    def test_listado_resumen_y_permisos(self):
+        r = self.llamar("GET", "/api/panel/pedidos/web", self.vend)
+        self.assertEqual((r["total"], r["items"][0]["estado"], r["items"][0]["nombre"]), (1, "por_preparar", "Ana"))
+        self.assertEqual(self.llamar("GET", "/api/panel/pedidos/resumen", self.vend)["pendientes"], 1)
+        self.assertEqual(self.codigo("GET", "/api/panel/pedidos/web", self.aten), 403)          # atención no ve ventas
+        self.assertEqual(self.codigo("GET", "/api/panel/pedidos/web"), 401)
+
+    def test_vendedor_avanza_el_pedido_pero_no_puede_anularlo(self):
+        v = self.vid()
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/estado", self.vend, datos={"estado": "listo"}), 200)
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/anular", self.vend, datos={"motivo": "No retiró"}), 403)
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/estado", self.aten, datos={"estado": "retirado"}), 403)
+        self.assertEqual(self.llamar("GET", "/api/panel/pedidos/resumen", self.adm)["web"]["listos"], 1)
+
+    def test_administrador_anula_y_el_stock_vuelve(self):
+        v = self.vid()
+        self.assertEqual(erp.obtener_producto(1, self.p["id"])["stock"], 18)
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{v}/anular", self.adm, datos={"motivo": "El cliente no pasó a retirar"}), 200)
+        self.assertEqual(erp.obtener_producto(1, self.p["id"])["stock"], 20)
+        self.assertEqual(self.llamar("GET", "/api/panel/pedidos/web", self.adm, query="estado=anulado")["total"], 1)
+
+    def test_estado_invalido_422_y_pedido_inexistente_404(self):
+        self.assertEqual(self.codigo("POST", f"/api/panel/pedidos/web/{self.vid()}/estado", self.adm, datos={"estado": "volando"}), 422)
+        self.assertEqual(self.codigo("POST", "/api/panel/pedidos/web/99999/estado", self.adm, datos={"estado": "listo"}), 404)
+
+    def test_tótem_y_cotizaciones_dentro_del_panel(self):
+        self.assertEqual(self.llamar("GET", "/api/panel/pedidos/totem", self.adm)["pedidos"], [])
+        self.assertEqual(self.llamar("GET", "/api/panel/chatbot/cotizaciones", self.adm)["cotizaciones"], [])
+        self.assertEqual(self.codigo("GET", "/api/panel/chatbot/cotizaciones", self.vend), 403)

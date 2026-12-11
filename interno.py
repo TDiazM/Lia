@@ -25,6 +25,7 @@ from datetime import timedelta
 
 import base
 import erp
+import tienda
 from base import ErrorNegocio, plegar, transaccion, lectura
 
 VIGENCIA_SEG = 300
@@ -42,7 +43,7 @@ _VOCABULARIO = sorted(set("""
     caja abrir abre abrimos cerrar cierra ajusta ajustar agrega agregar suma sumar ingresa ingresar vende vender vendi venta ventas stock precio
     agotado agotados agotada resumen vendidos vendido alertas alerta como donde ayuda reporte reportes exportar excel compra compras proveedor
     inventario producto productos trabajador trabajadores usuario usuarios cuanto queda quedan contrasena hola buenas descargar imprimir
-    efectivo debito credito transferencia unidades unidad ayer semana quien vendio vendieron minimo anula anular ultimos pasado pasada docena facturamos vendimos""".split()))
+    efectivo debito credito transferencia unidades unidad ayer semana quien vendio vendieron minimo anula anular ultimos pasado pasada docena facturamos vendimos pedidos pedido tienda listo retirado entregado""".split()))
 
 
 def _corregir(t: str) -> str:
@@ -489,6 +490,13 @@ def _ayuda(c, texto: str):
     return None
 
 
+def _pedidos_por_atender(c) -> int:
+    try:
+        return tienda.resumen_pedidos(c.emp)["por_preparar"] if _tiene(c, "ventas.ver") else 0
+    except Exception:
+        return 0
+
+
 def _menu(c) -> list:
     """Las opciones de inicio: lo que más se usa, solo lo que el rol puede hacer."""
     m = []
@@ -505,7 +513,8 @@ def _menu(c) -> list:
     if _tiene(c, "caja.ver"):
         m.append("Cómo está la caja")
     if _tiene(c, "ventas.ver"):
-        m.append("Más vendidos")
+        # si hay pedidos web esperando, esa opción pasa al lugar de «Más vendidos» (el menú no crece)
+        m.append("Pedidos de la tienda" if _pedidos_por_atender(c) else "Más vendidos")
     m.append("Ayuda: cómo hacer algo")
     return m
 
@@ -520,6 +529,9 @@ def _avisos(c) -> list:
             x = erp.alertas_stock(c.emp)
             if x["agotados"] or x["bajos"]:
                 a.append({"texto": f"{len(x['agotados'])} producto(s) agotado(s) y {len(x['bajos'])} con stock bajo.", "boton": {"etiqueta": "Ver cuáles", "mensaje": "qué está agotado"}})
+        n = _pedidos_por_atender(c)
+        if n:
+            a.append({"texto": f"{n} pedido(s) de la tienda web por preparar.", "boton": {"etiqueta": "Ver pedidos", "mensaje": "pedidos de la tienda"}})
         if _tiene(c, "derivaciones.ver"):
             import derivaciones
             n = derivaciones.estadisticas(c.emp).get("pendientes", 0)
@@ -554,6 +566,8 @@ def _guia(c, t: str):
             return _sin_permiso("modificar el stock")
         return _r("Para sumar unidades escribe, por ejemplo: «agrega 5 de shampoo neutro». Para dejar el stock en la cantidad real que contaste: «ajusta el stock de cera premium a 15». "
                   "Antes de cambiar algo te pido confirmación.")
+    if t == "pedidos de la tienda":
+        return _pedidos_web(c)
     if t.startswith("ayuda: como hacer algo"):
         return _r("¿Sobre qué necesitas ayuda? Elige un tema o escríbeme tu duda.",
                   sugerencias=["¿Cómo registro una compra?", "¿Cómo anulo una venta?", "¿Cómo cierro la caja?", "¿Cómo exporto un reporte?", "¿Cómo agrego un trabajador?"])
@@ -672,6 +686,43 @@ def _a_anular(c, m, t):
     return _pedir_confirmacion(c, "anular", {"vid": v["id"], "numero": numero, "motivo": motivo}, resumen)
 
 
+def _pedidos_web(c):
+    """Pedidos de la tienda en línea que siguen abiertos, con un botón para avanzar cada uno."""
+    if not _tiene(c, "ventas.ver"):
+        return _sin_permiso("ver los pedidos")
+    r = tienda.listar_pedidos(c.emp, {"estado": "activos", "por_pagina": 5})
+    if not r["total"]:
+        return _r("No hay pedidos de la tienda esperando. Cuando un cliente lance uno, te aviso aquí.", ir={"seccion": "pedidos", "etiqueta": "Abrir Pedidos"})
+    puede = _tiene(c, "ventas.crear")
+    lineas, opciones = [], []
+    for p in r["items"]:
+        prods = ", ".join(f"{i['cantidad']}× {i['nombre']}" for i in p["items"][:3]) + ("…" if len(p["items"]) > 3 else "")
+        lineas.append(f"• N° {p['numero']} · {p['nombre']} ({p['contacto']}) · {_pesos(p['total'])} · {p['estado_texto']}\n   {prods}")
+        if puede:
+            if p["estado"] == "por_preparar":
+                opciones.append({"texto": f"N° {p['numero']} listo para retirar", "mensaje": f"marca listo el pedido {p['numero']}", "etiqueta": f"Marcar listo el pedido {p['numero']}"})
+            else:
+                opciones.append({"texto": f"N° {p['numero']} retirado", "mensaje": f"marca retirado el pedido {p['numero']}", "etiqueta": f"Marcar retirado el pedido {p['numero']}"})
+    resto = f"\n(Hay {r['total'] - len(r['items'])} más en la pantalla Pedidos.)" if r["total"] > len(r["items"]) else ""
+    return _r(f"Pedidos de la tienda por atender ({r['total']}):\n" + "\n".join(lineas) + resto, opciones=opciones, ir={"seccion": "pedidos", "etiqueta": "Abrir Pedidos"})
+
+
+def _a_pedido_estado(c, num: int, estado: str):
+    if not _tiene(c, "ventas.crear"):
+        return _sin_permiso("cambiar el estado de los pedidos")
+    r = tienda.listar_pedidos(c.emp, {"estado": "todos", "q": f"#{num}", "por_pagina": 1})["items"]
+    if not r:
+        return _r(f"No encontré el pedido web N° {num}.")
+    p = r[0]
+    destino = "listo" if estado == "listo" else "retirado"
+    if p["estado"] == destino:
+        return _r(f"El pedido N° {num} ya estaba {tienda.ESTADOS[destino].lower()}.")
+    if p["estado"] in ("retirado", "anulado"):
+        return _r(f"El pedido N° {num} está {tienda.ESTADOS[p['estado']].lower()}, ya no se puede cambiar.")
+    resumen = f"Voy a marcar el pedido N° {num} de {p['nombre']} ({_pesos(p['total'])}) como «{tienda.ESTADOS[destino]}». ¿Confirmas?"
+    return _pedir_confirmacion(c, "pedido_estado", {"vid": p["id"], "numero": num, "estado": destino}, resumen)
+
+
 def _a_abrir_caja(c, t, monto=None):
     if not _tiene(c, "caja.operar"):
         return _sin_permiso("abrir la caja")
@@ -719,6 +770,9 @@ _RE_AJUSTE = re.compile(r"\b(?:ajusta|ajustar|fija|fijar|deja|dejar|cambia|cambi
 _RE_ENTRADA = re.compile(r"\b(?:agrega|agregar|suma|sumar|ingresa|ingresar|anade|anadir|llegaron|llego|recibi|recibimos)\b\s+(?P<n>\d+)\s+(?:unidades?\s+)?(?:de\s+)?(?P<prod>.+?)\s*$")
 _RE_VENTA = re.compile(r"\b(?:vende|vender|vendi|vendimos|venta\s+de|registra\s+(?:una\s+)?venta\s+de)\b\s+(?P<resto>\d+\s.+)$")
 _RE_MINIMO = re.compile(r"\b(?:pon|poner|define|definir|fija|fijar|cambia|cambiar|deja|dejar)\b(?:\s+el)?(?:\s+stock)?\s+minimo\s+(?:de(?:l)?\s+)?(?P<prod>.+?)\s+(?:a|en)\s+(?P<n>\d+)\s*(?:unidades?)?\s*$")
+_RE_PEDIDO_ESTADO = re.compile(
+    r"(?:\b(?:marca|marcar|deja|dejar|pasa|pasar|pon|poner)\s+(?:como\s+|en\s+)?(?P<e1>listo|retirado|entregado)\s+(?:el\s+)?pedido\s+(?:n\S{0,2}\s*|numero\s+|#)?(?P<n1>\d+)"
+    r"|\bpedido\s+(?:n\S{0,2}\s*|numero\s+|#)?(?P<n2>\d+)\s+(?:(?:ya\s+)?(?:esta|fue|quedo)\s+)?(?:como\s+)?(?P<e2>listo|retirado|entregado))")
 _RE_ANULAR = re.compile(r"\banul(?:a|ar|o)\b\s+(?:la\s+)?venta\s+(?:n\S{0,2}\s*|numero\s+|#)?(?P<num>\d+)(?:\s*(?:por|motivo|porque|:|-)\s*(?P<motivo>.+))?\s*$")
 
 
@@ -758,6 +812,9 @@ def responder(c, mensaje: str) -> dict:
         return _a_abrir_caja(c, t)
     if not pregunta_de_ayuda and re.search(r"\b(?:cierr(?:a|e|o)|cerrar|cerremos|cierre)\b.*\bcaja\b|\bcaja\b.*\b(?:cerrar|cierra|cierre)\b|^(?:cerrar|cierra|cierre|cerrar turno|cerrar el dia|cierre del dia)$", t):
         return _a_cerrar_caja(c, t)
+    m = _RE_PEDIDO_ESTADO.search(t)
+    if m:
+        return _a_pedido_estado(c, int(m.group("n1") or m.group("n2")), m.group("e1") or m.group("e2"))
     m = _RE_ANULAR.search(t)
     if m:
         return _a_anular(c, m, t)
@@ -774,6 +831,9 @@ def responder(c, mensaje: str) -> dict:
 
     if re.search(r"\bcomo (?:esta|va|anda|quedo)\b.*\bcaja\b|\bcaja\b.*\b(?:abierta|cerrada)\b|\bestado de (?:la )?caja\b", t):
         return _caja(c)
+
+    if re.search(r"\bpedidos?\b", t) and re.search(r"\b(?:web|tienda|pendientes?|nuevos?|por preparar|por atender|hay|llegaron|entraron|ver|mostrar|muestra)\b", t) and not re.search(r"\bcomo\b", t):
+        return _pedidos_web(c)
 
     # Ayuda de uso («cómo…», «quiero…», exportar, trabajadores…)
     if re.search(r"\b(?:como|donde|que hago|ayuda|pasos|quiero|necesito|puedo|puedes|podria|se puede|me ayudas)\b|\b(?:excel|pdf|csv|exportar|descargar|trabajador(?:es)?|usuarios?)\b", t):
@@ -844,6 +904,11 @@ def confirmar(c, token: str, aceptar: bool) -> dict:
                 return _sin_permiso("anular ventas")
             erp.anular_venta(c.emp, c.u, d["vid"], d["motivo"], c.ip)
             return _r(f"Hecho: la venta N° {d['numero']} quedó anulada y los productos volvieron al inventario.")
+        if a == "pedido_estado":
+            if not _tiene(c, "ventas.crear"):
+                return _sin_permiso("cambiar el estado de los pedidos")
+            tienda.cambiar_estado(c.emp, c.u, d["vid"], d["estado"], c.ip)
+            return _r(f"Hecho: el pedido N° {d['numero']} quedó «{tienda.ESTADOS[d['estado']]}».")
         if a == "abrir_caja":
             if not _tiene(c, "caja.operar"):
                 return _sin_permiso("abrir la caja")
