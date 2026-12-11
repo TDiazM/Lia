@@ -129,6 +129,7 @@
   .asis.abierto{display:flex}
   .asis-cab{background:var(--forest-900);color:var(--cream-50);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
   .asis-cab b{font-size:15px}.asis-cab small{display:block;opacity:.8;font-size:11.5px}
+  .asis-cab>div:last-child{display:flex;align-items:center;gap:2px;flex:none;white-space:nowrap}
   .asis-x{background:none;border:0;color:var(--cream-50);font-size:22px;line-height:1;cursor:pointer;padding:2px 8px;border-radius:8px}
   .asis-msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
   .asis-m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.45;word-break:break-word}
@@ -144,6 +145,14 @@
   .asis-form input{flex:1;min-width:0;font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--mint-200);border-radius:10px;background:#fff}
   .asis-env{border:0;border-radius:10px;background:var(--forest-900);color:var(--cream-50);font:inherit;font-weight:700;font-size:14px;padding:0 14px;cursor:pointer}
   .asis-env:disabled{opacity:.5;cursor:default}
+  .asis-av{margin-top:8px;padding:8px 10px;border:1px solid var(--cream-200);border-left:4px solid var(--terra);border-radius:10px;background:var(--cream-50);font-size:13px}
+  .asis-av .asis-fila{margin-top:6px}
+  .asis-t .asis-fila{margin-top:6px}
+  .asis-mini{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+  .asis-mini input,.asis-mini select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--mint-200);border-radius:8px;background:#fff;width:84px}
+  .asis-mini select{width:auto}
+  .asis-lim{background:none;border:0;color:var(--cream-50);opacity:.85;font:inherit;font-size:12px;text-decoration:underline;cursor:pointer;padding:2px 6px}
+  .asis-lim:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
   @media (max-width:600px){.asis{right:8px;bottom:8px;width:calc(100vw - 16px);height:calc(100vh - 16px)}.asis-btn{right:12px;bottom:12px}}
   @media print{.asis,.asis-btn{display:none!important}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -856,8 +865,8 @@
   // ------------------------------------------------------------ CHATBOT
   function vChatbot() {
     var puedeCfg = tiene('chatbot.configurar');
-    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; })]).then(function (r) {
-      var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3];
+    return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; }), puedeCfg ? get('/asistente/no-entendidos').catch(function () { return null; }) : Promise.resolve(null)]).then(function (r) {
+      var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3], noEnt = r[4];
       var h = '<h2>Chatbot</h2><p class="sub">Conversaciones del asistente en el chatbot web y el tótem. El asistente usa el catálogo y el stock actualizados del ERP.</p>';
       h += '<div class="grid kpis">' + kpi('Consultas (período)', num(st.chatbot.consultas)) + kpi('Conversaciones', num(st.chatbot.conversaciones)) + (st.derivaciones ? kpi('Solicitudes derivadas', st.derivaciones.total, st.derivaciones.pendientes + ' pendientes') : '') + '</div>';
       h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:16px"><div class="card"><b>Consultas por día</b>' + barras(st.chatbot.serie, 'periodo', 'consultas') + '</div><div class="card"><b>Distribución por canal</b>' + hbarras(st.chatbot.por_canal.map(function (x) { return { canal: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'canal', 'n') + '</div></div>';
@@ -875,6 +884,11 @@
         h += '<h3>Preguntas sin respuesta</h3><div class="card"><p class="sub" style="margin:0 0 10px">Lo que los clientes buscaron y el asistente no encontró. Sirve para saber qué productos conviene agregar al catálogo.</p>' + tabla(['Pregunta del cliente', '#Veces', 'Tipo', 'Última vez'], sinResp.items.map(function (x) {
           return '<tr><td>' + esc(x.pregunta) + '</td><td class="num">' + x.veces + '</td><td>' + (x.tipo === 'fuera_de_tema' ? 'Fuera del tema' : 'Producto no encontrado') + '</td><td>' + fecha(x.ultima) + '</td></tr>';
         }), 'Todavía no hay preguntas sin respuesta.') + '</div>';
+      }
+      if (noEnt) {
+        h += '<h3>Lo que el asistente interno no entendió</h3><div class="card"><p class="sub" style="margin:0 0 10px">Frases que escribió el personal y el asistente interno no supo responder. Sirven para saber qué enseñarle.</p>' + tabla(['Frase', '#Veces', 'Última vez'], noEnt.items.map(function (x) {
+          return '<tr><td>' + esc(x.frase) + '</td><td class="num">' + x.veces + '</td><td>' + fecha(x.ultima) + '</td></tr>';
+        }), 'Todo lo que le han preguntado, lo ha entendido.') + '</div>';
       }
       h += '<h3>Conversaciones recientes</h3><div class="card">' + tabla(['Fecha', 'Canal', '#Mensajes', 'Último mensaje', ''], conv.map(function (c) {
         return '<tr><td>' + fecha(c.actualizada) + '</td><td>' + esc(CANAL[c.canal] || c.canal) + '</td><td class="num">' + c.n_mensajes + '</td><td>' + esc((c.ultimo_mensaje || '').slice(0, 90)) + '</td><td class="num"><button class="btn sec mini" data-cv="' + c.id + '">Ver</button></td></tr>';
@@ -1425,17 +1439,38 @@
     asisListo = true;
     var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'asis-btn'; btn.textContent = '💬 Asistente'; btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'asis');
     var p = document.createElement('div'); p.className = 'asis'; p.id = 'asis'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Asistente interno');
-    p.innerHTML = '<div class="asis-cab"><div><b>Asistente interno</b><small>Solo para el equipo · pide confirmación antes de cambiar algo</small></div><button type="button" class="asis-x" aria-label="Cerrar el asistente">×</button></div>' +
+    p.innerHTML = '<div class="asis-cab"><div><b>Asistente interno</b><small>Solo para el equipo · pide confirmación antes de cambiar algo</small></div><div><button type="button" class="asis-lim" aria-label="Borrar la conversación">Limpiar</button><button type="button" class="asis-x" aria-label="Cerrar el asistente">×</button></div></div>' +
       '<div class="asis-msgs" id="asis-msgs" aria-live="polite"></div>' +
       '<form class="asis-form"><input id="asis-in" type="text" maxlength="300" autocomplete="off" placeholder="Escribe tu consulta…" aria-label="Mensaje para el asistente"><button class="asis-env" type="submit">Enviar</button></form>';
     document.body.appendChild(btn); document.body.appendChild(p);
     var msgs = p.querySelector('#asis-msgs'), inp = p.querySelector('#asis-in'), env = p.querySelector('.asis-env'), ocupado = false, saludado = false;
     function bajar() { msgs.scrollTop = msgs.scrollHeight; }
-    function burbuja(clase, texto) { var d = document.createElement('div'); d.className = 'asis-m ' + clase; d.innerHTML = esc(texto).replace(/\n/g, '<br>'); msgs.appendChild(d); bajar(); return d; }
+    var CLAVE = 'lia_asistente_' + (ctx.usuario.id || '0'), hist = [];
+    function guardar() { try { sessionStorage.setItem(CLAVE, JSON.stringify(hist.slice(-40))); } catch (e) { } }
+    function burbuja(clase, texto, noGuardar) { var d = document.createElement('div'); d.className = 'asis-m ' + clase; d.innerHTML = esc(texto).replace(/\n/g, '<br>'); msgs.appendChild(d); bajar(); if (!noGuardar && texto !== 'Escribiendo…') { hist.push({ c: clase, t: texto }); guardar(); } return d; }
+    try { hist = JSON.parse(sessionStorage.getItem(CLAVE) || '[]') || []; } catch (e) { hist = []; }
+    var previo = hist.slice(); hist = [];
+    previo.forEach(function (x) { if (x && (x.c === 'bot' || x.c === 'user') && typeof x.t === 'string') burbuja(x.c, x.t); });
+    if (hist.length) saludado = true;
     function fila(d) { var f = document.createElement('div'); f.className = 'asis-fila'; d.appendChild(f); return f; }
     function pintar(r) {
       var d = burbuja('bot', r.respuesta);
-      (r.tarjetas || []).forEach(function (t) { var x = document.createElement('div'); x.className = 'asis-t'; x.innerHTML = '<b>' + esc(t.nombre) + '</b><span>' + esc(t.detalle || '') + '</span>'; d.appendChild(x); });
+      (r.avisos || []).forEach(function (a) {
+        var x = document.createElement('div'); x.className = 'asis-av'; x.innerHTML = esc(a.texto);
+        if (a.boton) { var fb = fila(x), bb = document.createElement('button'); bb.type = 'button'; bb.className = 'asis-op'; bb.textContent = a.boton.etiqueta;
+          bb.addEventListener('click', function () { if (a.boton.ir) { irA(a.boton.ir.seccion); if (window.innerWidth <= 600) cerrar(); } else enviar(a.boton.mensaje, a.boton.etiqueta); }); fb.appendChild(bb); }
+        d.appendChild(x);
+      });
+      (r.tarjetas || []).forEach(function (t) {
+        var x = document.createElement('div'); x.className = 'asis-t'; x.innerHTML = '<b>' + esc(t.nombre) + '</b><span>' + esc(t.detalle || '') + '</span>'; d.appendChild(x);
+        if (t.id && t.acciones && t.acciones.length) {
+          var fa = fila(x), mini = document.createElement('form'); mini.className = 'asis-mini'; mini.hidden = true; x.appendChild(mini);
+          t.acciones.forEach(function (a) {
+            var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = a.etiqueta; b.setAttribute('aria-label', a.etiqueta + ' ' + t.nombre);
+            b.addEventListener('click', function () { formularioAccion(mini, a.tipo, t); }); fa.appendChild(b);
+          });
+        }
+      });
       if (r.ir && ctx.secciones.some(function (x) { return x.id === r.ir.seccion; })) { var fi = fila(d), bi = document.createElement('button'); bi.type = 'button'; bi.className = 'asis-si'; bi.textContent = r.ir.etiqueta; bi.addEventListener('click', function () { irA(r.ir.seccion); if (window.innerWidth <= 600) cerrar(); }); fi.appendChild(bi); }
       if (r.opciones && r.opciones.length) { var f = fila(d); r.opciones.forEach(function (o) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = o.texto; b.addEventListener('click', function () { enviar(o.mensaje, o.etiqueta || o.texto); }); f.appendChild(b); }); }
       if (r.confirmar) {
@@ -1447,6 +1482,22 @@
       }
       if (r.sugerencias && r.sugerencias.length) { var f3 = fila(d); r.sugerencias.forEach(function (t) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-sg'; b.textContent = t; b.addEventListener('click', function () { enviar(t); }); f3.appendChild(b); }); }
       bajar();
+    }
+    function formularioAccion(mini, tipo, t) {
+      var pide = { entrada: 'Unidades a sumar', ajuste: 'Stock real contado', venta: 'Unidades a vender' }[tipo];
+      mini.hidden = false;
+      mini.innerHTML = '<input type="number" min="' + (tipo === 'ajuste' ? 0 : 1) + '" max="99999" inputmode="numeric" required aria-label="' + pide + '" placeholder="' + (tipo === 'ajuste' ? 'Stock real' : 'Cantidad') + '">' +
+        (tipo === 'venta' ? '<select aria-label="Método de pago"><option value="efectivo">Efectivo</option><option value="debito">Débito</option><option value="credito">Crédito</option><option value="transferencia">Transferencia</option></select>' : '') +
+        '<button type="submit" class="asis-si">Preparar</button>';
+      var n = mini.querySelector('input'); n.focus();
+      mini.onsubmit = function (e) {
+        e.preventDefault(); var v = parseInt(n.value, 10); if (isNaN(v)) return;
+        var pago = mini.querySelector('select') ? mini.querySelector('select').value : '';
+        mini.hidden = true;
+        if (tipo === 'entrada') enviar('agrega ' + v + ' de #' + t.id, 'Sumar ' + v + ' a ' + t.nombre);
+        else if (tipo === 'ajuste') enviar('ajusta el stock de #' + t.id + ' a ' + v, 'Ajustar ' + t.nombre + ' a ' + v);
+        else enviar('vende ' + v + ' de #' + t.id + ' en ' + pago, 'Vender ' + v + ' de ' + t.nombre);
+      };
     }
     function terminar() { ocupado = false; env.disabled = false; }
     function enviar(mensaje, etiqueta) {
@@ -1462,14 +1513,21 @@
         if (ok && /^(Hecho|Venta N|Caja )/.test(r.respuesta)) { refrescarAlertas(); if (['inicio', 'inventario', 'ventas', 'caja', 'catalogo'].indexOf(seccion) >= 0) cargar(); }
       }, function (e) { burbuja('bot', 'No pude hacerlo: ' + e.message); terminar(); });
     }
+    function saludar() {
+      if (saludado) return;
+      saludado = true; ocupado = true;
+      api('POST', '/asistente', { mensaje: 'hola' }).then(function (r) { pintar(r); terminar(); }, function () { burbuja('bot', 'Hola, escríbeme tu consulta.'); terminar(); });
+    }
+    function limpiar() { msgs.innerHTML = ''; hist = []; try { sessionStorage.removeItem(CLAVE); } catch (e) { } saludado = false; saludar(); inp.focus(); }
     function abrir() {
       p.classList.add('abierto'); btn.style.display = 'none'; btn.setAttribute('aria-expanded', 'true');
-      if (!saludado) { saludado = true; ocupado = true; api('POST', '/asistente', { mensaje: 'hola' }).then(function (r) { pintar(r); terminar(); }, function () { burbuja('bot', 'Hola, escríbeme tu consulta.'); terminar(); }); }
+      saludar();
       setTimeout(function () { inp.focus(); }, 0);
     }
     function cerrar() { p.classList.remove('abierto'); btn.style.display = ''; btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
     btn.addEventListener('click', abrir);
     p.querySelector('.asis-x').addEventListener('click', cerrar);
+    p.querySelector('.asis-lim').addEventListener('click', function () { if (!ocupado) limpiar(); });
     p.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
     p.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); var t = inp.value; inp.value = ''; enviar(t); });
   }

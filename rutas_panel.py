@@ -454,6 +454,13 @@ def registrar(app):
             raise HTTPException(status_code=403, detail="El asistente interno es para el personal de una empresa.")
         return interno.responder(c, _cuerpo(datos).get("mensaje", ""))
 
+    @app.get(P + "/asistente/no-entendidos")
+    @api
+    def asistente_no_entendidos(request: Request):
+        """Frases que el asistente interno no entendió: sirven para saber qué enseñarle."""
+        c = _contexto(request, "chatbot.configurar")
+        return {"items": interno.no_entendidos(c.emp)}
+
     @app.post(P + "/asistente/confirmar")
     @api
     def asistente_confirmar(request: Request, datos: dict = Body(...)):

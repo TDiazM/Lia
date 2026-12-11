@@ -4,8 +4,10 @@ Asistente interno: un chat dentro del panel ERP, solo para trabajadores con sesi
 Qué hace
   - Consulta: stock y precio de un producto, resumen del día, alertas, más vendidos y estado de la caja.
   - Ayuda: explica cómo hacer las tareas del sistema, paso a paso.
-  - Acciones: ajustar stock, registrar una entrada, vender, abrir y cerrar la caja.
+  - Acciones: ajustar stock, sumar unidades, definir el stock mínimo, vender (varios productos a la vez), anular una venta, abrir y cerrar la caja.
     Antes de cambiar algo siempre muestra un resumen y espera la confirmación del trabajador.
+  - Preguntas por fecha y por persona: «¿cuánto vendimos ayer?», «ventas de la semana», «¿quién vendió más este mes?».
+  - Recuerda el último producto de la conversación («agrega 5» sin repetir el nombre) y anota lo que no entendió para poder mejorar.
 
 Seguridad (la misma que el resto del panel)
   - Cada respuesta se limita a lo que el rol del trabajador ya puede ver o hacer en el ERP: sin el permiso, no hay dato ni acción.
@@ -19,10 +21,11 @@ import re
 import secrets
 import threading
 import time
+from datetime import timedelta
 
 import base
 import erp
-from base import ErrorNegocio, plegar
+from base import ErrorNegocio, plegar, transaccion, lectura
 
 VIGENCIA_SEG = 300
 MAX_PENDIENTES = 500
@@ -39,7 +42,7 @@ _VOCABULARIO = sorted(set("""
     caja abrir abre abrimos cerrar cierra ajusta ajustar agrega agregar suma sumar ingresa ingresar vende vender vendi venta ventas stock precio
     agotado agotados agotada resumen vendidos vendido alertas alerta como donde ayuda reporte reportes exportar excel compra compras proveedor
     inventario producto productos trabajador trabajadores usuario usuarios cuanto queda quedan contrasena hola buenas descargar imprimir
-    efectivo debito credito transferencia unidades unidad""".split()))
+    efectivo debito credito transferencia unidades unidad ayer semana quien vendio vendieron minimo anula anular ultimos pasado pasada docena facturamos vendimos""".split()))
 
 
 def _corregir(t: str) -> str:
@@ -48,6 +51,72 @@ def _corregir(t: str) -> str:
     for w in t.split():
         if len(w) >= 4 and w.isalpha() and w not in _VOCABULARIO:
             cerca = difflib.get_close_matches(w, _VOCABULARIO, n=1, cutoff=0.84)
+            if cerca:
+                w = cerca[0]
+        salida.append(w)
+    return " ".join(salida)
+
+
+_NUMEROS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+            "quince": 15, "veinte": 20, "treinta": 30}
+_ANTES_DE_UNO = {"vende", "vender", "agrega", "agregar", "suma", "sumar", "ingresa", "ingresar", "y", "mas", "recibi", "recibimos", "llego"}
+_NO_ES_CANTIDAD = {"venta", "caja", "compra", "usuario", "trabajador", "producto", "cosa", "reporte", "vez"}
+
+
+def _numeros(t: str) -> str:
+    """«vende dos cera y una microfibra» → «vende 2 cera y 1 microfibra»; «una docena» → 12."""
+    t = re.sub(r"\bmedia docena\b", "6", t)
+    t = re.sub(r"\b(?:una |1 )?docena\b", "12", t)
+    palabras = t.split()
+    for i, w in enumerate(palabras):
+        if w in _NUMEROS:
+            palabras[i] = str(_NUMEROS[w])
+        elif w in ("un", "uno", "una") and i > 0 and palabras[i - 1] in _ANTES_DE_UNO and (i + 1 >= len(palabras) or palabras[i + 1] not in _NO_ES_CANTIDAD):
+            palabras[i] = "1"
+    return " ".join(palabras)
+
+
+_CONTEXTO = {}                   # uid -> último producto del que se habló (para «agrega 5» sin repetir el nombre)
+_CATALOGO = {}                   # empresa -> (vence, palabras de los nombres) para corregir errores de tipeo en productos
+
+
+def _recordar(c, p):
+    with _LOCK:
+        _CONTEXTO[c.u["id"]] = {"emp": c.emp, "pid": p["id"], "vence": time.time() + 600}
+        if len(_CONTEXTO) > 2000:
+            for k in [k for k, v in _CONTEXTO.items() if v["vence"] < time.time()]:
+                del _CONTEXTO[k]
+
+
+def _ultimo(c):
+    with _LOCK:
+        x = _CONTEXTO.get(c.u["id"])
+    if not x or x["emp"] != c.emp or x["vence"] < time.time():
+        return None
+    try:
+        p = erp.obtener_producto(c.emp, x["pid"])
+    except ErrorNegocio:
+        return None
+    return p if p.get("estado") == "activo" else None
+
+
+def _palabras_catalogo(c) -> list:
+    ahora = time.time()
+    hit = _CATALOGO.get(c.emp)
+    if hit and hit[0] > ahora:
+        return hit[1]
+    palabras = sorted({w for p in erp.catalogo_para_chatbot(c.emp) for w in re.findall(r"[a-z0-9]{4,}", p["nombre_n"])})
+    _CATALOGO[c.emp] = (ahora + 120, palabras)
+    return palabras
+
+
+def _corregir_producto(c, texto: str) -> str:
+    """«shmpoo» → «shampoo»: cambia cada palabra que no existe en el catálogo por la más parecida que sí."""
+    vocab = _palabras_catalogo(c)
+    salida = []
+    for w in texto.split():
+        if len(w) >= 4 and w.isalpha() and not any(v.startswith(w) for v in vocab):
+            cerca = difflib.get_close_matches(w, vocab, n=1, cutoff=0.78)
             if cerca:
                 w = cerca[0]
         salida.append(w)
@@ -88,6 +157,28 @@ _AYUDA = [
     (("contrasena", "clave", "password", "cambiar mi clave"), None,
      "Para cambiar tu contraseña: toca tu nombre arriba a la derecha y elige «Cambiar contraseña»."),
 ]
+
+
+def _anotar_no_entendido(c, mensaje: str):
+    """Guarda la frase que el asistente no entendió, para que el administrador vea qué le falta aprender. Nunca interrumpe la respuesta."""
+    try:
+        with transaccion() as cx:
+            cx.execute("INSERT INTO asistente_no_entendido (empresa_id, usuario_id, usuario, mensaje, creado) VALUES (?,?,?,?,?)",
+                       (c.emp, c.u.get("id"), str(c.u.get("usuario") or "")[:60], mensaje[:200], base.ahora_iso()))
+    except Exception:
+        pass
+
+
+def no_entendidos(empresa_id: int, limite: int = 30) -> list:
+    """Frases que el asistente interno no entendió, agrupadas y de la más repetida a la menos."""
+    with lectura() as cx:
+        filas = cx.execute("SELECT mensaje, creado FROM asistente_no_entendido WHERE empresa_id=? ORDER BY id DESC LIMIT 500", (empresa_id,)).fetchall()
+    grupos = {}
+    for f in filas:
+        k = re.sub(r"\s+", " ", plegar(f["mensaje"])).strip(" ¿?¡!.")
+        g = grupos.setdefault(k, {"frase": f["mensaje"], "veces": 0, "ultima": f["creado"]})
+        g["veces"] += 1
+    return sorted(grupos.values(), key=lambda g: (-g["veces"], g["ultima"]), reverse=False)[:limite]
 
 
 _SECCION_DE = {   # permiso -> (sección del panel, texto del botón) para llevar al trabajador directo a donde se hace la tarea
@@ -165,7 +256,12 @@ def _buscar(c, texto: str) -> list:
         except ErrorNegocio:
             return []
         return [p] if p.get("estado") == "activo" else []
-    return erp.buscar_para_venta(c.emp, t, limite=8)
+    encontrados = erp.buscar_para_venta(c.emp, t, limite=8)
+    if not encontrados and t:
+        corregido = _corregir_producto(c, t)
+        if corregido != t:
+            encontrados = erp.buscar_para_venta(c.emp, corregido, limite=8)
+    return encontrados
 
 
 def _elegir(c, texto: str, mensaje_plegado: str, span: tuple, accion_txt: str):
@@ -178,8 +274,10 @@ def _elegir(c, texto: str, mensaje_plegado: str, span: tuple, accion_txt: str):
         return None, _r(f"No encontré ningún producto que coincida con «{texto}». Prueba con otra palabra, por ejemplo la marca o el tipo.")
     exactos = [p for p in encontrados if plegar(p["nombre"]) == plegar(texto)]
     if len(exactos) == 1:
+        _recordar(c, exactos[0])
         return exactos[0], None
     if len(encontrados) == 1:
+        _recordar(c, encontrados[0])
         return encontrados[0], None
     opciones = []
     for p in encontrados[:6]:
@@ -204,7 +302,14 @@ def _tarjeta(c, p) -> dict:
         det.append(_stock_txt(p))
         if p.get("ubicacion"):
             det.append("ubicación " + p["ubicacion"])
-    return {"nombre": p["nombre"], "detalle": " · ".join(det)}
+    acciones = []                                        # botones de la tarjeta: solo lo que el rol puede hacer
+    if _tiene(c, "inventario.mover"):
+        acciones.append({"tipo": "entrada", "etiqueta": "Sumar"})
+    if _tiene(c, "inventario.ajustar"):
+        acciones.append({"tipo": "ajuste", "etiqueta": "Ajustar"})
+    if _tiene(c, "ventas.crear"):
+        acciones.append({"tipo": "venta", "etiqueta": "Vender"})
+    return {"id": p["id"], "nombre": p["nombre"], "detalle": " · ".join(det), "acciones": acciones}
 
 
 def _coincide(p, palabras) -> bool:
@@ -221,11 +326,13 @@ def _consulta_producto(c, texto: str):
         return None
     encontrados = _buscar(c, " ".join(palabras))
     if not texto.startswith("#"):
-        encontrados = [p for p in encontrados if _coincide(p, palabras)]
+        corregidas = _corregir_producto(c, " ".join(palabras)).split()
+        encontrados = [p for p in encontrados if _coincide(p, palabras) or _coincide(p, corregidas)]
     if not encontrados:
         return None
     if len(encontrados) == 1:
         p = encontrados[0]
+        _recordar(c, p)
         return _r(f"{p['nombre']}: {_pesos(p['precio'])}" + (f", {_stock_txt(p)}." if _tiene(c, "inventario.ver") else "."), tarjetas=[_tarjeta(c, p)])
     return _r(f"Encontré {len(encontrados)} productos:", tarjetas=[_tarjeta(c, p) for p in encontrados[:8]])
 
@@ -251,6 +358,72 @@ def _resumen(c):
     return _r(" ".join(partes))
 
 
+def _periodo(t: str):
+    """Reconoce «ayer», «esta semana», «el mes pasado», «últimos 15 días»… Devuelve (desde, hasta, título) o None."""
+    hoy = base.ahora().replace(hour=0, minute=0, second=0, microsecond=0)
+    f = lambda d: d.strftime("%Y-%m-%d")      # noqa: E731
+    m = re.search(r"\bultimos?\s+(\d{1,3})\s+dias\b", t)
+    if m:
+        n = max(1, min(int(m.group(1)), 365))
+        return f(hoy - timedelta(days=n - 1)), f(hoy), f"los últimos {n} días"
+    if re.search(r"\banteayer\b", t):
+        d = hoy - timedelta(days=2)
+        return f(d), f(d), "anteayer"
+    if re.search(r"\bayer\b", t):
+        d = hoy - timedelta(days=1)
+        return f(d), f(d), "ayer"
+    if re.search(r"\bsemana pasada\b", t):
+        lunes = hoy - timedelta(days=hoy.weekday() + 7)
+        return f(lunes), f(lunes + timedelta(days=6)), "la semana pasada"
+    if re.search(r"\bmes pasado\b", t):
+        fin = hoy.replace(day=1) - timedelta(days=1)
+        return f(fin.replace(day=1)), f(fin), "el mes pasado"
+    if re.search(r"\best[ae] semana\b|\bsemana\b", t):
+        return f(hoy - timedelta(days=hoy.weekday())), f(hoy), "esta semana"
+    if re.search(r"\best[ae] mes\b|\bmes\b", t):
+        return f(hoy.replace(day=1)), f(hoy), "este mes"
+    if re.search(r"\bhoy\b", t):
+        return f(hoy), f(hoy), "hoy"
+    return None
+
+
+def _var(actual, anterior) -> str:
+    if not anterior:
+        return ""
+    pct = round((actual - anterior) * 100 / anterior)
+    return f" ({'+' if pct > 0 else ''}{pct}% frente al período anterior)" if pct else " (igual que el período anterior)"
+
+
+def _ventas_periodo(c, t: str, per):
+    if not _tiene(c, "ventas.ver"):
+        return _sin_permiso("ver las ventas")
+    import reportes
+    desde, hasta, titulo = per if per else _periodo("hoy")
+    v = reportes.generar([c.emp], {"desde": desde, "hasta": hasta, "granularidad": "dia"}, {"ventas"}).get("ventas") or {}
+    res = v.get("resumen") or {}
+    vendedores = [x for x in (v.get("por_vendedor") or []) if x.get("vendedor")]
+    if re.search(r"\bquien\b.*\bvend", t):
+        if not vendedores:
+            return _r(f"No hay ventas registradas {titulo}.")
+        top = vendedores[0]
+        resto = "; ".join(f"{x['vendedor']} {_pesos(x['monto'])}" for x in vendedores[1:4])
+        return _r(f"{titulo.capitalize()} vendió más {top['vendedor']}: {top['ventas']} venta(s) por {_pesos(top['monto'])}." + (f" Le siguen: {resto}." if resto else ""))
+    m = re.search(r"\bcuanto\s+(?:vendio|ha vendido|facturo)\s+(?!hoy\b|ayer\b|este\b|esta\b|la\b|el\b)([a-z0-9._-]+)", t)
+    if m:
+        nombre = m.group(1)
+        x = next((x for x in vendedores if nombre in plegar(x["vendedor"])), None)
+        if x is None:
+            return _r(f"No encontré ventas de «{nombre}» {titulo}.")
+        return _r(f"{x['vendedor']} vendió {titulo}: {x['ventas']} venta(s) por {_pesos(x['monto'])}.")
+    if not res.get("ventas"):
+        return _r(f"No hay ventas registradas {titulo}.")
+    txt = f"{titulo.capitalize()}: {res['ventas']} venta(s) por {_pesos(res['monto'])}, {res.get('unidades', 0)} unidad(es), ticket promedio {_pesos(res.get('ticket_promedio', 0))}."
+    ant = res.get("anterior")
+    if ant and titulo not in ("hoy",):
+        txt += _var(res["monto"], ant.get("monto"))
+    return _r(txt, sugerencias=["Más vendidos"])
+
+
 def _alertas(c):
     if not _tiene(c, "inventario.ver"):
         return _sin_permiso("ver el inventario")
@@ -263,19 +436,21 @@ def _alertas(c):
     return _r(f"{len(a['agotados'])} agotado(s) y {len(a['bajos'])} con stock bajo.{extra}", tarjetas=tarjetas)
 
 
-def _mas_vendidos(c):
+def _mas_vendidos(c, per=None):
     if not _tiene(c, "ventas.ver"):
         return _sin_permiso("ver las ventas")
     import reportes
-    from datetime import timedelta
     hoy = base.hoy()
     desde = (base.ahora().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)).strftime("%Y-%m-%d")
+    titulo = "los últimos 7 días"
+    if per:
+        desde, hoy, titulo = per
     rep = reportes.generar([c.emp], {"desde": desde, "hasta": hoy, "granularidad": "dia"}, {"ventas"})
     top = (rep.get("ventas") or {}).get("mas_vendidos") or []
     if not top:
-        return _r("En los últimos 7 días no hay ventas registradas.")
+        return _r(f"En {titulo} no hay ventas registradas.")
     tarjetas = [{"nombre": t.get("nombre") or "—", "detalle": f"{t.get('unidades', 0)} unidad(es)"} for t in top[:5]]
-    return _r("Los más vendidos de los últimos 7 días:", tarjetas=tarjetas)
+    return _r(f"Los más vendidos de {titulo}:", tarjetas=tarjetas)
 
 
 def _caja(c):
@@ -323,10 +498,32 @@ def _menu(c) -> list:
     return m
 
 
+def _avisos(c) -> list:
+    """Lo que conviene saber al empezar: caja cerrada, stock en problemas y solicitudes esperando. Cada aviso trae su botón."""
+    a = []
+    try:
+        if _tiene(c, "caja.ver") and not erp.caja_actual(c.emp)["abierta"]:
+            a.append({"texto": "La caja está cerrada.", "boton": {"etiqueta": "Abrir la caja", "mensaje": "abre la caja"} if _tiene(c, "caja.operar") else None})
+        if _tiene(c, "inventario.ver"):
+            x = erp.alertas_stock(c.emp)
+            if x["agotados"] or x["bajos"]:
+                a.append({"texto": f"{len(x['agotados'])} producto(s) agotado(s) y {len(x['bajos'])} con stock bajo.", "boton": {"etiqueta": "Ver cuáles", "mensaje": "qué está agotado"}})
+        if _tiene(c, "derivaciones.ver"):
+            import derivaciones
+            n = derivaciones.estadisticas(c.emp).get("pendientes", 0)
+            if n:
+                a.append({"texto": f"{n} solicitud(es) de clientes esperando respuesta.", "boton": {"etiqueta": "Ver solicitudes", "ir": {"seccion": "flujo"}}})
+    except Exception:          # un aviso que falla nunca debe impedir que el chat abra
+        return a
+    return a
+
+
 def _presentacion(c):
     nombre = str(c.u.get("nombre") or "").strip().split(" ")[0]
     saludo = f"¡Hola, {nombre}!" if nombre else "¡Hola!"
-    return _r(f"{saludo} Soy tu asistente. ¿Qué quieres hacer hoy? Elige una opción o escríbeme lo que necesitas.", sugerencias=_menu(c))
+    avisos = _avisos(c)
+    pregunta = "Esto es lo primero que veo hoy. ¿Qué quieres hacer?" if avisos else "¿Qué quieres hacer hoy?"
+    return _r(f"{saludo} Soy tu asistente. {pregunta} Elige una opción o escríbeme lo que necesitas.", sugerencias=_menu(c), avisos=avisos)
 
 
 def _guia(c, t: str):
@@ -375,21 +572,92 @@ def _a_entrada(c, m, t):
     return _pedir_confirmacion(c, "entrada", {"pid": p["id"], "nombre": p["nombre"], "cantidad": n}, resumen)
 
 
+_PAGOS = ("efectivo", "debito", "credito", "transferencia")
+_RE_ITEM = re.compile(r"(\d+)\s+(?:unidades?\s+)?(?:de\s+)?(.+?)(?=\s*(?:,|\by\b|\bmas\b|\+)\s*\d+\s|\s*$)")
+
+
 def _a_venta(c, m, t):
+    """Vende uno o varios productos: «vende 2 cera y 1 microfibra en efectivo»."""
     if not _tiene(c, "ventas.crear"):
         return _sin_permiso("registrar ventas")
-    p, resp = _elegir(c, m.group("prod"), t, m.span("prod"), "vende 2 microfibra en efectivo")
+    resto, base_pos = m.group("resto"), m.start("resto")
+    pago = "efectivo"
+    mp = re.search(r"\s+(?:en|con|por|pago)\s+(efectivo|debito|credito|transferencia)\s*$", resto)
+    if mp:
+        pago, resto = mp.group(1), resto[:mp.start()]
+    items = [(int(i.group(1)), i.group(2), (base_pos + i.start(2), base_pos + i.end(2))) for i in _RE_ITEM.finditer(resto)]
+    if not items:
+        return _r("Dime cuántas unidades de qué producto. Por ejemplo: «vende 2 cera y 1 microfibra en efectivo».")
+    if len(items) > 10:
+        return _r("Son demasiados productos para el chat: usa «Ventas» → «Nueva venta».")
+    lineas, total = [], 0
+    for cant, texto, span in items:
+        p, resp = _elegir(c, texto, t, span, "vende 2 microfibra en efectivo")
+        if resp:
+            return resp
+        if not p["stock_inicializado"]:
+            return _r(f"El stock de «{p['nombre']}» aún no está inicializado: primero registra una entrada o un ajuste.")
+        pedido = cant + sum(x["cantidad"] for x in lineas if x["pid"] == p["id"])
+        if p["stock"] < pedido:
+            return _r(f"No alcanza: de «{p['nombre']}» quedan {p['stock']} y pides {pedido}.")
+        lineas.append({"pid": p["id"], "nombre": p["nombre"], "cantidad": cant, "precio": p["precio"]})
+        total += p["precio"] * cant
+    detalle = "; ".join(f"{x['cantidad']} × «{x['nombre']}» ({_pesos(x['precio'])} c/u)" for x in lineas)
+    resumen = f"Voy a registrar una venta: {detalle}. Total {_pesos(total)}, pago en {pago}. ¿Confirmas?"
+    return _pedir_confirmacion(c, "venta", {"items": lineas, "pago": pago}, resumen)
+
+
+def _a_seguimiento(c, t):
+    """Frases cortas sobre el último producto: «agrega 5», «vende 2», «déjalo en 15»."""
+    m = re.fullmatch(r"(?:agrega|agregar|suma|sumar|ingresa|ingresar)\s+(\d+)(?:\s+unidades?)?", t)
+    kind = "entrada"
+    if not m:
+        m = re.fullmatch(r"(?:vende|vender)\s+(\d+)(?:\s+unidades?)?(?:\s+(?:en|con|por)\s+(efectivo|debito|credito|transferencia))?", t)
+        kind = "venta"
+    if not m:
+        m = re.fullmatch(r"(?:ajusta(?:lo|la)?|deja(?:lo|la)|pon(?:lo|la)|dejar(?:lo|la)?)\s+(?:a|en)\s+(\d+)(?:\s+unidades?)?", t)
+        kind = "ajuste"
+    if not m:
+        return None
+    p = _ultimo(c)
+    if p is None:
+        return _r("¿De qué producto hablas? Dime el nombre, por ejemplo: «agrega 5 de shampoo neutro».")
+    ref = f"#{p['id']}"
+    if kind == "entrada":
+        return _a_entrada(c, re.search(r"(?P<n>\d+)\s+(?P<prod>#\d+)", f"{m.group(1)} {ref}"), f"{m.group(1)} {ref}")
+    if kind == "ajuste":
+        return _a_ajuste(c, re.search(r"(?P<prod>#\d+)\s+a\s+(?P<n>\d+)", f"{ref} a {m.group(1)}"), f"{ref} a {m.group(1)}")
+    texto = f"vende {m.group(1)} {ref}" + (f" en {m.group(2)}" if m.group(2) else "")
+    return _a_venta(c, _RE_VENTA.search(texto), texto)
+
+
+def _a_minimo(c, m, t):
+    if not _tiene(c, "inventario.ajustar"):
+        return _sin_permiso("cambiar el stock mínimo")
+    p, resp = _elegir(c, m.group("prod"), t, m.span("prod"), "pon el minimo de cera premium en 5")
     if resp:
         return resp
     n = int(m.group("n"))
-    pago = m.group("pago") or "efectivo"
-    if not p["stock_inicializado"]:
-        return _r(f"El stock de «{p['nombre']}» aún no está inicializado: primero registra una entrada o un ajuste.")
-    if p["stock"] < n:
-        return _r(f"No alcanza: de «{p['nombre']}» quedan {p['stock']} y quieres vender {n}.")
-    total = p["precio"] * n
-    resumen = f"Voy a registrar una venta: {n} × «{p['nombre']}» a {_pesos(p['precio'])} = {_pesos(total)}, pago en {pago}. ¿Confirmas?"
-    return _pedir_confirmacion(c, "venta", {"pid": p["id"], "nombre": p["nombre"], "cantidad": n, "pago": pago}, resumen)
+    return _pedir_confirmacion(c, "minimo", {"pid": p["id"], "nombre": p["nombre"], "minimo": n},
+                               f"Voy a definir el stock mínimo de «{p['nombre']}» en {n} unidad(es) (hoy: {p.get('stock_minimo', 0)}). Avisaré cuando quede ese número o menos. ¿Confirmas?")
+
+
+def _a_anular(c, m, t):
+    if not _tiene(c, "ventas.anular"):
+        return _sin_permiso("anular ventas")
+    numero = int(m.group("num"))
+    motivo = (m.group("motivo") or "").strip(" .")
+    r = erp.listar_ventas(c.emp, {"numero": numero, "por_pagina": 1})["items"]
+    if not r:
+        return _r(f"No encontré la venta N° {numero}.")
+    v = r[0]
+    if v["estado"] == "anulada":
+        return _r(f"La venta N° {numero} ya estaba anulada.")
+    if len(motivo) < 5:
+        return _r(f"¿Por qué anulas la venta N° {numero} ({_pesos(v['total'])})? Escríbelo así: «anula la venta {numero} por error de digitación».")
+    resumen = (f"Voy a anular la venta N° {numero} por {_pesos(v['total'])} ({str(v['creada'])[:10]}, vendedor {v.get('vendedor') or '—'}). "
+               f"Los productos vuelven al inventario. Motivo: {motivo}. ¿Confirmas?")
+    return _pedir_confirmacion(c, "anular", {"vid": v["id"], "numero": numero, "motivo": motivo}, resumen)
 
 
 def _a_abrir_caja(c, t):
@@ -419,7 +687,9 @@ def _a_cerrar_caja(c, t):
 
 _RE_AJUSTE = re.compile(r"\b(?:ajusta|ajustar|fija|fijar|deja|dejar|cambia|cambiar|pon|poner)\b(?:\s+el)?(?:\s+stock)?(?:\s+de(?:l)?)?\s+(?P<prod>.+?)\s+(?:a|en)\s+(?P<n>\d+)\s*(?:unidades?)?\s*$")
 _RE_ENTRADA = re.compile(r"\b(?:agrega|agregar|suma|sumar|ingresa|ingresar|anade|anadir|llegaron|llego|recibi|recibimos)\b\s+(?P<n>\d+)\s+(?:unidades?\s+)?(?:de\s+)?(?P<prod>.+?)\s*$")
-_RE_VENTA = re.compile(r"\b(?:vende|vender|vendi|vendimos|venta\s+de|registra\s+(?:una\s+)?venta\s+de)\b\s+(?P<n>\d+)\s+(?:unidades?\s+)?(?:de\s+)?(?P<prod>.+?)(?:\s+(?:en|con|por)\s+(?P<pago>efectivo|debito|credito|transferencia))?\s*$")
+_RE_VENTA = re.compile(r"\b(?:vende|vender|vendi|vendimos|venta\s+de|registra\s+(?:una\s+)?venta\s+de)\b\s+(?P<resto>\d+\s.+)$")
+_RE_MINIMO = re.compile(r"\b(?:pon|poner|define|definir|fija|fijar|cambia|cambiar|deja|dejar)\b(?:\s+el)?(?:\s+stock)?\s+minimo\s+(?:de(?:l)?\s+)?(?P<prod>.+?)\s+(?:a|en)\s+(?P<n>\d+)\s*(?:unidades?)?\s*$")
+_RE_ANULAR = re.compile(r"\banul(?:a|ar|o)\b\s+(?:la\s+)?venta\s+(?:n\S{0,2}\s*|numero\s+|#)?(?P<num>\d+)(?:\s*(?:por|motivo|porque|:|-)\s*(?P<motivo>.+))?\s*$")
 
 
 # ---------------------------------------------------------------- entrada principal
@@ -430,7 +700,7 @@ def responder(c, mensaje: str) -> dict:
         return _r("Escribe tu consulta, por ejemplo: «¿cuánto queda de cera?».", sugerencias=_sugerencias(c))
     if len(original) > 300:
         return _r("El mensaje es muy largo. Escríbelo más corto, por favor.")
-    t = _corregir(re.sub(r"\s+", " ", plegar(original)).strip(" ¿?¡!."))
+    t = _numeros(_corregir(re.sub(r"\s+", " ", plegar(original)).strip(" ¿?¡!.")))
 
     if t in _SALUDOS or t.startswith(("hola", "buenas", "buenos")) and len(t.split()) <= 3:
         return _presentacion(c)
@@ -441,8 +711,8 @@ def responder(c, mensaje: str) -> dict:
     if re.search(r"\b(?:gracias|muchas gracias|vale|listo|perfecto|genial|ok|okey|chao|adios|hasta luego)\b", t) and len(t.split()) <= 4:
         return _r("¡De nada! Aquí estoy para lo que necesites.", sugerencias=_menu(c)[:4])
     if re.search(r"\b(?:no puedes|no sabes|por que no|no lo haces|no pudiste|no funciona)\b", t) and len(t.split()) <= 6:
-        return _r("Hay cosas que prefiero no hacer por ti, como crear usuarios, anular ventas o cambiar contraseñas: se hacen en su pantalla del panel y yo te explico los pasos. "
-                  "Lo que sí hago desde aquí: consultar, ajustar stock, sumar unidades, vender y abrir o cerrar la caja, siempre con tu confirmación.", sugerencias=_menu(c))
+        return _r("Hay cosas que prefiero no hacer por ti, como crear usuarios o cambiar contraseñas: se hacen en su pantalla del panel y yo te explico los pasos. "
+                  "Lo que sí hago desde aquí: consultar, ajustar stock, sumar unidades, vender, anular ventas y abrir o cerrar la caja, siempre con tu confirmación.", sugerencias=_menu(c))
     if re.search(r"\b(?:generar|genera|hacer|haz|sacar|saca|crear|dame|quiero|necesito)\b.*\b(?:reporte|informe)\b", t) and _tiene(c, "reportes.ver"):
         return _r("Los reportes completos (con fechas, gráficos y descargas) se generan en la pantalla «Reportes». Desde aquí te puedo adelantar lo básico:",
                   ir={"seccion": "reportes", "etiqueta": "Abrir Reportes"}, sugerencias=[x for x in ("Resumen de hoy", "Más vendidos", "Qué está agotado") if x in _menu(c)])
@@ -452,6 +722,15 @@ def responder(c, mensaje: str) -> dict:
         return _a_abrir_caja(c, t)
     if re.search(r"\bcierr(?:a|ar|o)\b.*\bcaja\b", t):
         return _a_cerrar_caja(c, t)
+    m = _RE_ANULAR.search(t)
+    if m:
+        return _a_anular(c, m, t)
+    m = _RE_MINIMO.search(t)
+    if m:
+        return _a_minimo(c, m, t)
+    r = _a_seguimiento(c, t)
+    if r:
+        return r
     for patron, fn in ((_RE_VENTA, _a_venta), (_RE_AJUSTE, _a_ajuste), (_RE_ENTRADA, _a_entrada)):
         m = patron.search(t)
         if m:
@@ -467,12 +746,18 @@ def responder(c, mensaje: str) -> dict:
             return r
 
     # Consultas del negocio
+    per = _periodo(t)
     if re.search(r"\bmas vendid|\btop\b|\bvendemos mas\b", t):
-        return _mas_vendidos(c)
+        return _mas_vendidos(c, per)
     if re.search(r"\bagotad|\bstock bajo\b|\bpoco stock\b|\balertas?\b|\bque falta\b|\bfaltan\b|\bpor reponer\b", t):
         return _alertas(c)
-    if re.search(r"\bresumen\b|\bcomo vamos\b|\bcomo va\b|\bventas? de hoy\b|\bcuanto (?:vendimos|vendi|llevamos)\b|\bvendido hoy\b", t):
+    if re.search(r"\bresumen\b|\bcomo vamos\b|\bcomo va\b|\bvendido hoy\b", t) and not re.search(r"\bcaja\b", t):
         return _resumen(c)
+    if re.search(r"\bquien\b.*\bvend|\bcuanto\s+(?:vendio|ha vendido|facturo)\b", t) or (
+            re.search(r"\bventas?\b|\bvendimos\b|\bvendi\b|\bfacturamos\b|\bcuanto (?:vendimos|vendi|llevamos)\b|\bingresos\b", t) and per):
+        return _ventas_periodo(c, t, per)
+    if re.search(r"\bcuanto (?:vendimos|vendi|llevamos)\b", t):
+        return _ventas_periodo(c, t, _periodo("hoy"))
     if re.search(r"\bcaja\b", t) and len(t.split()) <= 4 and not re.search(r"\bcomo\b", t):
         return _caja(c)
 
@@ -482,6 +767,7 @@ def responder(c, mensaje: str) -> dict:
     r = _ayuda(c, t)
     if r:
         return r
+    _anotar_no_entendido(c, original)
     return _r("No entendí bien. Puedo consultar un producto («¿cuánto queda de cera?»), darte el resumen del día, explicarte cómo hacer algo en el sistema o hacer un ajuste, una entrada o una venta con tu confirmación.",
               sugerencias=_sugerencias(c))
 
@@ -509,8 +795,19 @@ def confirmar(c, token: str, aceptar: bool) -> dict:
         if a == "venta":
             if not _tiene(c, "ventas.crear"):
                 return _sin_permiso("registrar ventas")
-            v = erp.crear_venta(c.emp, c.u, {"metodo_pago": d["pago"], "items": [{"producto_id": d["pid"], "cantidad": d["cantidad"]}]}, c.perms, c.ip)
-            return _r(f"Venta N° {v.get('numero', '')} registrada por {_pesos(v.get('total', 0))}. Descontó {d['cantidad']} de «{d['nombre']}» del stock.")
+            v = erp.crear_venta(c.emp, c.u, {"metodo_pago": d["pago"], "items": [{"producto_id": x["pid"], "cantidad": x["cantidad"]} for x in d["items"]]}, c.perms, c.ip)
+            unidades = sum(x["cantidad"] for x in d["items"])
+            return _r(f"Venta N° {v.get('numero', '')} registrada por {_pesos(v.get('total', 0))}. Descontó {unidades} unidad(es) del stock.")
+        if a == "minimo":
+            if not _tiene(c, "inventario.ajustar"):
+                return _sin_permiso("cambiar el stock mínimo")
+            erp.definir_stock_minimo(c.emp, c.u, d["pid"], d["minimo"], c.ip)
+            return _r(f"Hecho: el stock mínimo de «{d['nombre']}» ahora es {d['minimo']}.")
+        if a == "anular":
+            if not _tiene(c, "ventas.anular"):
+                return _sin_permiso("anular ventas")
+            erp.anular_venta(c.emp, c.u, d["vid"], d["motivo"], c.ip)
+            return _r(f"Hecho: la venta N° {d['numero']} quedó anulada y los productos volvieron al inventario.")
         if a == "abrir_caja":
             if not _tiene(c, "caja.operar"):
                 return _sin_permiso("abrir la caja")

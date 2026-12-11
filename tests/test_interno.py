@@ -203,3 +203,116 @@ class TestConversacion(BaseTest):
         r = interno.responder(self.adm, "no puedes hacerlo")
         self.assertNotIn("No entendí", r["respuesta"])
         self.assertIn("Usuarios", interno.responder(self.adm, "aaagregame un usuario nuevo")["respuesta"])
+
+
+class TestMejorasAsistente(BaseTest):
+    def setUp(self):
+        super().setUp()
+        self.adm = ctx("cliente")
+        self.u = self.adm.u
+        self.cera = erp.crear_producto(1, self.u, {"codigo": "C1", "nombre": "Cera Premium", "precio": 12000, "stock": 10, "stock_minimo": 2})
+        self.mic = erp.crear_producto(1, self.u, {"codigo": "M1", "nombre": "Microfibra 40x40", "precio": 3000, "stock": 20})
+        self.sham = erp.crear_producto(1, self.u, {"codigo": "S1", "nombre": "Shampoo Neutro", "precio": 5990, "stock": 8})
+        erp.abrir_caja(1, self.u, 10000)
+
+    def ok(self, mensaje, ctx_=None):
+        r = interno.responder(ctx_ or self.adm, mensaje)
+        self.assertTrue(r["confirmar"], r["respuesta"])
+        return interno.confirmar(ctx_ or self.adm, r["confirmar"]["token"], True)
+
+    def test_venta_de_varios_productos_con_numeros_en_palabras(self):
+        r = interno.responder(self.adm, "vende dos cera premium y una microfibra en debito")
+        self.assertIn("2 × «Cera Premium»", r["respuesta"])
+        self.assertIn("1 × «Microfibra 40x40»", r["respuesta"])
+        self.assertIn("$27.000", r["respuesta"])
+        ok = interno.confirmar(self.adm, r["confirmar"]["token"], True)
+        self.assertIn("registrada", ok["respuesta"])
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock"], 8)
+        self.assertEqual(erp.obtener_producto(1, self.mic["id"])["stock"], 19)
+
+    def test_venta_con_un_producto_sin_stock_suficiente_no_pide_confirmar(self):
+        r = interno.responder(self.adm, "vende 2 cera premium y 30 microfibra")
+        self.assertIsNone(r["confirmar"])
+        self.assertIn("No alcanza", r["respuesta"])
+
+    def test_recuerda_el_ultimo_producto(self):
+        interno.responder(self.adm, "cuanto queda de cera premium")
+        self.ok("agrega 5")
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock"], 15)
+        self.ok("dejalo en 12")
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock"], 12)
+        self.ok("vende 2")
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock"], 10)
+
+    def test_sin_contexto_pregunta_el_producto(self):
+        r = interno.responder(ctx("cliente", uid=77), "agrega 5")
+        self.assertIsNone(r["confirmar"])
+        self.assertIn("¿De qué producto", r["respuesta"])
+
+    def test_contexto_no_se_comparte_entre_personas(self):
+        interno.responder(self.adm, "cuanto queda de cera premium")
+        r = interno.responder(ctx("cliente", uid=88), "agrega 5")
+        self.assertIsNone(r["confirmar"])
+
+    def test_tarjetas_traen_solo_las_acciones_permitidas(self):
+        r = interno.responder(self.adm, "precio de microfibra")
+        self.assertEqual([a["tipo"] for a in r["tarjetas"][0]["acciones"]], ["entrada", "ajuste", "venta"])
+        v = ctx("vendedor", 2)
+        r = interno.responder(v, "precio de microfibra")
+        self.assertEqual([a["tipo"] for a in r["tarjetas"][0]["acciones"]], ["venta"])
+        self.assertEqual(r["tarjetas"][0]["id"], self.mic["id"])
+
+    def test_error_de_tipeo_en_el_producto(self):
+        r = interno.responder(self.adm, "cuanto queda de shmpoo neutro")
+        self.assertEqual(r["tarjetas"][0]["nombre"], "Shampoo Neutro")
+
+    def test_stock_minimo(self):
+        ok = self.ok("pon el minimo de cera premium en 5")
+        self.assertIn("5", ok["respuesta"])
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock_minimo"], 5)
+        self.assertIn("no tiene permiso", interno.responder(ctx("vendedor", 2), "pon el minimo de cera premium en 9")["respuesta"])
+
+    def test_anular_venta_pide_motivo_y_devuelve_stock(self):
+        v = erp.crear_venta(1, self.u, {"metodo_pago": "efectivo", "items": [{"producto_id": self.cera["id"], "cantidad": 3}]}, self.adm.perms)
+        self.assertIn("¿Por qué", interno.responder(self.adm, f"anula la venta {v['numero']}")["respuesta"])
+        self.assertIn("No encontré", interno.responder(self.adm, "anula la venta 999 por error de caja")["respuesta"])
+        ok = self.ok(f"anula la venta {v['numero']} por error de digitacion")
+        self.assertIn("anulada", ok["respuesta"])
+        self.assertEqual(erp.obtener_producto(1, self.cera["id"])["stock"], 10)
+        self.assertIn("ya estaba anulada", interno.responder(self.adm, f"anula la venta {v['numero']} por error de digitacion")["respuesta"])
+        self.assertIn("no tiene permiso", interno.responder(ctx("vendedor", 2), f"anula la venta {v['numero']} por error")["respuesta"])
+
+    def test_ventas_por_fecha_y_por_persona(self):
+        erp.crear_venta(1, self.u, {"metodo_pago": "efectivo", "items": [{"producto_id": self.cera["id"], "cantidad": 1}]}, self.adm.perms)
+        for frase in ("cuanto vendimos hoy", "ventas de esta semana", "ventas de este mes", "ventas de los ultimos 15 dias"):
+            self.assertIn("$12.000", interno.responder(self.adm, frase)["respuesta"], frase)
+        self.assertIn("No hay ventas", interno.responder(self.adm, "cuanto vendimos ayer")["respuesta"])
+        self.assertIn("No hay ventas", interno.responder(self.adm, "ventas del mes pasado")["respuesta"])
+        q = interno.responder(self.adm, "quien vendio mas este mes")["respuesta"]
+        self.assertIn(self.u["usuario"], q)
+        self.assertIn("$12.000", interno.responder(self.adm, "cuanto vendio " + self.u["usuario"] + " hoy")["respuesta"])
+        self.assertIn("no tiene permiso", interno.responder(ctx("atencion", 3), "cuanto vendimos ayer")["respuesta"])
+
+    def test_mas_vendidos_por_periodo(self):
+        erp.crear_venta(1, self.u, {"metodo_pago": "efectivo", "items": [{"producto_id": self.mic["id"], "cantidad": 4}]}, self.adm.perms)
+        r = interno.responder(self.adm, "mas vendidos este mes")
+        self.assertIn("este mes", r["respuesta"])
+        self.assertEqual(r["tarjetas"][0]["nombre"], "Microfibra 40x40")
+
+    def test_avisos_al_abrir(self):
+        erp.cerrar_caja(1, self.u, 10000)
+        erp.ajustar_stock(1, self.u, self.sham["id"], 0, "prueba")
+        h = interno.responder(self.adm, "hola")
+        textos = " ".join(a["texto"] for a in h["avisos"])
+        self.assertIn("caja está cerrada", textos)
+        self.assertIn("agotado", textos)
+        self.assertTrue(all(a["boton"] for a in h["avisos"]))
+        # atención no ve avisos de caja ni de stock que no puede ver
+        self.assertNotIn("caja", " ".join(a["texto"] for a in interno.responder(ctx("atencion", 3), "hola")["avisos"]))
+
+    def test_anota_lo_que_no_entendio(self):
+        interno.responder(self.adm, "quiero un cafe con leche")
+        interno.responder(self.adm, "Quiero un cafe con leche")
+        lista = interno.no_entendidos(1)
+        self.assertEqual(lista[0]["veces"], 2)
+        self.assertEqual(interno.no_entendidos(2), [])

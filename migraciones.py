@@ -246,6 +246,16 @@ CREATE TABLE IF NOT EXISTS auditoria (
 CREATE INDEX IF NOT EXISTS idx_audit_fecha ON auditoria(creado);
 CREATE INDEX IF NOT EXISTS idx_audit_emp ON auditoria(empresa_id, creado);
 CREATE INDEX IF NOT EXISTS idx_audit_usuario ON auditoria(usuario_id, creado);
+
+CREATE TABLE IF NOT EXISTS asistente_no_entendido (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    usuario_id INTEGER,
+    usuario TEXT NOT NULL DEFAULT '',
+    mensaje TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_asist_noent ON asistente_no_entendido(empresa_id, creado);
 """
 
 CONFIG_EMPRESA_POR_DEFECTO = {

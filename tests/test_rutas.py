@@ -333,3 +333,11 @@ class TestAsistenteInternoRutas(RutasBase):
     def test_origen_distinto_rechazado(self):
         t = self.token(self.usuario("adm", "cliente"))
         self.assertEqual(self.codigo("POST", "/api/panel/asistente", t, datos={"mensaje": "hola"}, origen="http://malo.example"), 403)
+
+    def test_no_entendidos_lo_ve_solo_quien_configura(self):
+        adm = self.token(self.usuario("adm2", "cliente"))
+        self.llamar("POST", "/api/panel/asistente", adm, datos={"mensaje": "quiero un cafe"})
+        r = self.llamar("GET", "/api/panel/asistente/no-entendidos", adm)
+        self.assertEqual(r["items"][0]["veces"], 1)
+        for rol in ("vendedor", "atencion"):
+            self.assertEqual(self.codigo("GET", "/api/panel/asistente/no-entendidos", self.token(self.usuario(rol + "x", rol))), 403)
