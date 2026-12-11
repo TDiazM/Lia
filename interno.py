@@ -293,30 +293,53 @@ def _ayuda(c, texto: str):
     return None
 
 
-def _presentacion(c):
-    puedo = []
-    if _tiene(c, "catalogo.ver") or _tiene(c, "inventario.ver"):
-        puedo.append("consultar el precio y el stock de un producto («¿cuánto queda de cera?»)")
+def _menu(c) -> list:
+    """Las opciones de inicio: lo que más se usa, solo lo que el rol puede hacer."""
+    m = []
     if _tiene(c, "ventas.ver"):
-        puedo.append("darte el resumen del día y los más vendidos")
-    if _tiene(c, "inventario.ver"):
-        puedo.append("avisarte qué está agotado o con stock bajo")
-    if _tiene(c, "caja.ver"):
-        puedo.append("decirte cómo está la caja")
-    acciones = []
-    if _tiene(c, "inventario.ajustar"):
-        acciones.append("ajustar stock («ajusta el stock de cera a 15»)")
-    if _tiene(c, "inventario.mover"):
-        acciones.append("sumar unidades («agrega 5 de shampoo neutro»)")
+        m.append("Resumen de hoy")
+    if _tiene(c, "catalogo.ver") or _tiene(c, "inventario.ver"):
+        m.append("Consultar un producto")
     if _tiene(c, "ventas.crear"):
-        acciones.append("registrar una venta («vende 2 microfibra en efectivo»)")
-    if _tiene(c, "caja.operar"):
-        acciones.append("abrir o cerrar la caja")
-    t = "Hola, soy el asistente interno. Con tu usuario puedo " + "; ".join(puedo or ["explicarte cómo usar el sistema"]) + "."
-    if acciones:
-        t += " También puedo hacer por ti: " + ", ".join(acciones) + ". Antes de cambiar algo, siempre te pido confirmación."
-    t += " Y si no sabes cómo hacer algo, pregúntame («¿cómo registro una compra?»)."
-    return _r(t, sugerencias=_sugerencias(c))
+        m.append("Registrar una venta")
+    if _tiene(c, "inventario.mover") or _tiene(c, "inventario.ajustar"):
+        m.append("Sumar o ajustar stock")
+    if _tiene(c, "inventario.ver"):
+        m.append("Qué está agotado")
+    if _tiene(c, "caja.ver"):
+        m.append("Cómo está la caja")
+    if _tiene(c, "ventas.ver"):
+        m.append("Más vendidos")
+    m.append("Ayuda: cómo hacer algo")
+    return m
+
+
+def _presentacion(c):
+    nombre = str(c.u.get("nombre") or "").strip().split(" ")[0]
+    saludo = f"¡Hola, {nombre}!" if nombre else "¡Hola!"
+    return _r(f"{saludo} Soy tu asistente. ¿Qué quieres hacer hoy? Elige una opción o escríbeme lo que necesitas.", sugerencias=_menu(c))
+
+
+def _guia(c, t: str):
+    """Respuestas a las opciones del inicio que necesitan más datos: explican qué escribir."""
+    if t == "consultar un producto":
+        if not (_tiene(c, "catalogo.ver") or _tiene(c, "inventario.ver")):
+            return _sin_permiso("consultar productos")
+        return _r("Dime el nombre del producto y te cuento su precio y stock. Por ejemplo: «cera premium» o «¿cuánto queda de shampoo?».")
+    if t == "registrar una venta":
+        if not _tiene(c, "ventas.crear"):
+            return _sin_permiso("registrar ventas")
+        return _r("Dime qué vendes y cuántas unidades. Por ejemplo: «vende 2 microfibra en efectivo». Te muestro el resumen y la registro cuando confirmes. "
+                  "Para varias cosas a la vez, usa «Ventas» → «Nueva venta». Recuerda que la caja tiene que estar abierta.")
+    if t == "sumar o ajustar stock":
+        if not (_tiene(c, "inventario.mover") or _tiene(c, "inventario.ajustar")):
+            return _sin_permiso("modificar el stock")
+        return _r("Para sumar unidades escribe, por ejemplo: «agrega 5 de shampoo neutro». Para dejar el stock en la cantidad real que contaste: «ajusta el stock de cera premium a 15». "
+                  "Antes de cambiar algo te pido confirmación.")
+    if t.startswith("ayuda: como hacer algo"):
+        return _r("¿Sobre qué necesitas ayuda? Elige un tema o escríbeme tu duda.",
+                  sugerencias=["¿Cómo registro una compra?", "¿Cómo anulo una venta?", "¿Cómo cierro la caja?", "¿Cómo exporto un reporte?", "¿Cómo agrego un trabajador?"])
+    return None
 
 
 # ---------------------------------------------------------------- acciones (siempre con confirmación)
@@ -402,6 +425,10 @@ def responder(c, mensaje: str) -> dict:
 
     if t in _SALUDOS or t.startswith(("hola", "buenas", "buenos")) and len(t.split()) <= 3:
         return _presentacion(c)
+
+    g = _guia(c, t)
+    if g:
+        return g
 
     # Acciones
     if re.search(r"\babr(?:e|ir|o)\b.*\bcaja\b", t):

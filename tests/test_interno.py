@@ -113,7 +113,16 @@ class TestAsistenteInterno(BaseTest):
 
     def test_ayuda_y_saludo(self):
         self.assertIn("Compras", interno.responder(self.adm, "¿cómo registro una compra?")["respuesta"])
-        self.assertIn("asistente interno", interno.responder(self.adm, "hola")["respuesta"])
+        h = interno.responder(self.adm, "hola")
+        self.assertIn("Soy tu asistente", h["respuesta"])
+        self.assertIn("Resumen de hoy", h["sugerencias"])
+        self.assertLessEqual(len(h["sugerencias"]), 8)
+        # cada opción del inicio responde algo útil (nunca «No entendí»)
+        for op in h["sugerencias"]:
+            self.assertNotIn("No entendí", interno.responder(self.adm, op)["respuesta"], op)
+        # el vendedor solo ve lo que puede hacer, y atención no recibe opciones de venta
+        self.assertNotIn("Registrar una venta", interno.responder(ctx("atencion", 3), "hola")["sugerencias"])
+        self.assertIn("Registrar una venta", interno.responder(ctx("vendedor", 2), "hola")["sugerencias"])
         self.assertIn("No entendí", interno.responder(self.adm, "xyzqw")["respuesta"])
 
     def test_aislamiento_por_empresa(self):
