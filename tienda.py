@@ -1,0 +1,126 @@
+"""
+Tienda en línea: catálogo público con filtros, carrito y pedidos del cliente (retiro en tienda).
+
+Cómo funciona
+  - El catálogo sale del mismo inventario del ERP (solo productos activos), con el precio y la disponibilidad al día.
+    Al público solo se le muestran datos de venta: nunca costos, ubicación en bodega ni stock mínimo.
+  - «Lanzar pedido» registra una VENTA en el ERP (canal «Tienda web») y descuenta el stock al instante.
+    Se paga al retirar en la tienda, por eso el método de pago queda como «otro» y no altera el efectivo esperado de la caja.
+    Si el cliente no retira, el equipo anula la venta desde «Ventas» y las unidades vuelven al inventario.
+  - Cada empresa solo recibe pedidos si está activa y tiene el módulo ERP o de ventas.
+
+Protecciones (es una ruta pública, sin sesión)
+  - Límite de pedidos por dirección IP (lo aplica la ruta), máximo de líneas y de unidades por pedido, validación de contacto.
+  - Los precios y el stock se leen del servidor: el navegador solo envía qué producto y cuántas unidades.
+"""
+import re
+
+import base
+import erp
+from base import ErrorNegocio, entero, lectura, plegar, una_linea
+from erp import _like
+
+POR_PAGINA_MAX = 48
+MAX_LINEAS = 30
+MAX_UNIDADES_LINEA = 20
+MAX_UNIDADES_PEDIDO = 60
+VENDEDOR_TIENDA = "Tienda web"
+ORDENES = {
+    "nombre": "nombre COLLATE NOCASE ASC",
+    "precio_asc": "precio ASC, nombre COLLATE NOCASE ASC",
+    "precio_desc": "precio DESC, nombre COLLATE NOCASE ASC",
+}
+POCAS_UNIDADES = 5
+
+
+def _publico(f) -> dict:
+    stock = f["stock"] if f["stock_inicializado"] else 0
+    disponible = bool(f["stock_inicializado"]) and stock > 0
+    if not disponible:
+        texto = "Agotado"
+    elif stock <= POCAS_UNIDADES:
+        texto = f"Quedan {stock}"
+    else:
+        texto = "Disponible"
+    return {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"], "categoria": f["categoria"], "marca": f["marca"],
+            "disponible": disponible, "estado_texto": texto, "max": min(stock, MAX_UNIDADES_LINEA) if disponible else 0}
+
+
+def filtros(empresa_id: int) -> dict:
+    """Categorías, marcas (con cuántos productos tiene cada una) y rango de precios, para armar los filtros."""
+    with lectura() as c:
+        cats = c.execute("SELECT categoria n, COUNT(*) k FROM erp_productos WHERE empresa_id=? AND estado='activo' AND categoria<>'' GROUP BY categoria ORDER BY k DESC, categoria", (empresa_id,)).fetchall()
+        marcas = c.execute("SELECT marca n, COUNT(*) k FROM erp_productos WHERE empresa_id=? AND estado='activo' AND marca<>'' GROUP BY marca ORDER BY marca COLLATE NOCASE", (empresa_id,)).fetchall()
+        rango = c.execute("SELECT MIN(precio) a, MAX(precio) b, COUNT(*) n FROM erp_productos WHERE empresa_id=? AND estado='activo'", (empresa_id,)).fetchone()
+    return {"categorias": [{"nombre": x["n"], "cantidad": x["k"]} for x in cats], "marcas": [{"nombre": x["n"], "cantidad": x["k"]} for x in marcas],
+            "precio_min": rango["a"] or 0, "precio_max": rango["b"] or 0, "total": rango["n"] or 0}
+
+
+def productos(empresa_id: int, f: dict) -> dict:
+    donde, params = ["empresa_id = ?", "estado = 'activo'"], [empresa_id]
+    for token in re.findall(r"\w+", plegar(str(f.get("q") or "")[:100]))[:6]:
+        donde.append("busqueda LIKE ? ESCAPE '\\'")
+        params.append(_like(token))
+    categoria = str(f.get("categoria") or "").strip()[:80]
+    if categoria:
+        donde.append("categoria = ? COLLATE NOCASE")
+        params.append(categoria)
+    marca = str(f.get("marca") or "").strip()[:80]
+    if marca:
+        donde.append("marca = ? COLLATE NOCASE")
+        params.append(marca)
+    if str(f.get("precio_min") or "").strip():
+        donde.append("precio >= ?")
+        params.append(entero(f["precio_min"], "Precio mínimo", 0, erp.PRECIO_MAX))
+    if str(f.get("precio_max") or "").strip():
+        donde.append("precio <= ?")
+        params.append(entero(f["precio_max"], "Precio máximo", 0, erp.PRECIO_MAX))
+    if str(f.get("disponibles") or "").lower() in ("1", "true", "si", "sí"):
+        donde.append("stock_inicializado = 1 AND stock > 0")
+    pagina = max(1, entero(f.get("pagina") or 1, "Página", 1, 100000))
+    por = entero(f.get("por_pagina") or 24, "Tamaño de página", 1, POR_PAGINA_MAX)
+    orden = ORDENES.get(str(f.get("orden") or "nombre"), ORDENES["nombre"])
+    sql = " WHERE " + " AND ".join(donde)
+    with lectura() as c:
+        total = c.execute("SELECT COUNT(*) FROM erp_productos" + sql, params).fetchone()[0]
+        filas = c.execute("SELECT id, nombre, precio, categoria, marca, stock, stock_inicializado FROM erp_productos" + sql +
+                          f" ORDER BY {orden} LIMIT ? OFFSET ?", params + [por, (pagina - 1) * por]).fetchall()
+    return {"total": total, "pagina": pagina, "por_pagina": por, "items": [_publico(x) for x in filas]}
+
+
+def _contacto(valor) -> str:
+    v = una_linea(valor, "Contacto", 80, obligatorio=True)
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", v):
+        return v
+    digitos = re.sub(r"\D", "", v)
+    if re.fullmatch(r"[\d\s+().\-]+", v) and 8 <= len(digitos) <= 15:
+        return v
+    raise ErrorNegocio("Contacto: escribe un teléfono (mínimo 8 dígitos) o un correo válido.")
+
+
+def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
+    """Registra el pedido del cliente como una venta de la «Tienda web». Los precios y el stock los decide el servidor."""
+    nombre = una_linea(datos.get("nombre"), "Nombre", 60, obligatorio=True)
+    if len(nombre) < 2:
+        raise ErrorNegocio("Nombre: escribe tu nombre.")
+    contacto = _contacto(datos.get("contacto"))
+    crudos = datos.get("items")
+    if not isinstance(crudos, list) or not crudos:
+        raise ErrorNegocio("Tu carrito está vacío.")
+    if len(crudos) > MAX_LINEAS:
+        raise ErrorNegocio(f"Un pedido admite como máximo {MAX_LINEAS} productos distintos.")
+    pedido = {}
+    for it in crudos:
+        if not isinstance(it, dict):
+            raise ErrorNegocio("Carrito no válido.")
+        pid = entero(it.get("id"), "Producto", 1, 10 ** 12)
+        pedido[pid] = pedido.get(pid, 0) + entero(it.get("cantidad"), "Cantidad", 1, MAX_UNIDADES_LINEA)
+    if any(n > MAX_UNIDADES_LINEA for n in pedido.values()) or sum(pedido.values()) > MAX_UNIDADES_PEDIDO:
+        raise ErrorNegocio(f"Por la tienda en línea puedes pedir hasta {MAX_UNIDADES_LINEA} unidades de un producto y {MAX_UNIDADES_PEDIDO} en total. Para más, habla con el equipo.")
+    cliente = una_linea(f"{nombre} · {contacto}", "Cliente", 100)
+    usuario = {"id": None, "usuario": VENDEDOR_TIENDA, "rol": "tienda", "empresa_id": empresa_id}
+    v = erp.crear_venta(empresa_id, usuario, {"metodo_pago": "otro", "cliente": cliente,
+                                              "items": [{"producto_id": pid, "cantidad": n} for pid, n in pedido.items()]}, set(), ip, exigir_caja=False)
+    return {"ok": True, "numero": v["numero"], "total": v["total"], "cliente": nombre, "contacto": contacto,
+            "items": [{"nombre": i["nombre"], "cantidad": i["cantidad"], "precio": i["precio_unitario"], "subtotal": i["subtotal"]} for i in v["items"]],
+            "mensaje": "Pedido registrado. Retíralo en la tienda indicando este número; el pago se realiza al retirar."}

@@ -341,3 +341,43 @@ class TestAsistenteInternoRutas(RutasBase):
         self.assertEqual(r["items"][0]["veces"], 1)
         for rol in ("vendedor", "atencion"):
             self.assertEqual(self.codigo("GET", "/api/panel/asistente/no-entendidos", self.token(self.usuario(rol + "x", rol))), 403)
+
+
+class TestTiendaRutas(RutasBase):
+    def setUp(self):
+        super().setUp()
+        rutas_panel._PEDIDOS_IP.clear()
+        u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        self.p = erp.crear_producto(1, u, {"codigo": "T1", "nombre": "Cera Tienda", "precio": 10000, "stock": 50, "categoria": "Protección", "marca": "Vintex"})
+
+    def test_catalogo_y_filtros_son_publicos(self):
+        r = self.llamar("GET", "/api/tienda/productos", query="q=cera&marca=Vintex&disponibles=1")
+        self.assertEqual(r["items"][0]["nombre"], "Cera Tienda")
+        self.assertEqual(self.llamar("GET", "/api/tienda/filtros")["marcas"][0]["nombre"], "Vintex")
+
+    def test_empresa_inexistente_da_404(self):
+        self.assertEqual(self.codigo("GET", "/api/tienda/productos", query="empresa=noexiste"), 404)
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"empresa": "noexiste", "nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}), 404)
+
+    def test_pedido_publico_crea_la_venta(self):
+        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
+        self.assertEqual(r["total"], 20000)
+        self.assertEqual(erp.obtener_producto(1, self.p["id"])["stock"], 48)
+
+    def test_origen_distinto_rechazado(self):
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}, origen="http://malo.example"), 403)
+
+    def test_limite_de_pedidos_por_ip_y_los_rechazados_no_cuentan(self):
+        ok = {"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}
+        malo = {**ok, "contacto": "x"}
+        for _ in range(8):                                                     # pedidos con error no gastan el cupo
+            self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos=malo), 422)
+        for _ in range(rutas_panel.MAX_PEDIDOS_IP):
+            self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos=ok), 200)
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos=ok), 429)
+
+    def test_empresa_sin_modulo_de_ventas_no_tiene_tienda(self):
+        import empresas
+        admin = {"id": 99, "usuario": "root", "rol": "admin", "empresa_id": None}
+        r = empresas.crear(admin, {"codigo": "solochat", "nombre": "Solo Chat", "modulos": ["chatbot"], "admin_usuario": "sc_admin"})
+        self.assertEqual(self.codigo("GET", "/api/tienda/productos", query="empresa=solochat"), 404)

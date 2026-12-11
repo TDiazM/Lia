@@ -97,6 +97,64 @@ h2{margin:0 0 6px;font-size:clamp(22px,3vw,28px);letter-spacing:-.01em}
 .prod button{margin-top:auto;border:1.5px solid var(--f950);background:#fff;color:var(--f950);border-radius:11px;padding:10px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
 .prod button:hover{background:var(--f950);color:#fff}
 
+
+/* tienda: buscador, filtros, carrito */
+.barra{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.barra .fila2{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.campo{border:1px solid var(--linea);border-radius:11px;padding:10px 12px;font:inherit;font-size:14px;background:#fff;color:#1f2a1e;min-width:0;width:100%}
+.campo:focus{outline:3px solid var(--mint);border-color:var(--f800)}
+.precios{display:flex;gap:8px;align-items:center;font-size:14px;color:#5a6a58}
+.precios .campo{width:120px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--f800)}
+.limpiar{border:0;background:none;color:var(--terra-d);font:inherit;font-weight:700;font-size:14px;cursor:pointer;text-decoration:underline;padding:6px}
+.resumen{margin:6px 0 14px;color:#5a6a58;font-size:14px}
+.estado{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--mint-l);color:var(--f800);align-self:flex-start}
+.estado.poco{background:#fff3cd;color:#8a6100}
+.estado.no{background:#f6dcd7;color:#9a3f31}
+.acciones{display:flex;gap:6px;margin-top:auto;align-items:stretch}
+.prod .acciones button{margin-top:0}
+.prod button.agregar{flex:1;background:var(--f950);color:#fff}
+.prod button.agregar:hover{background:var(--f800);border-color:var(--f800)}
+.prod button:disabled{opacity:.45;cursor:not-allowed;background:#fff;color:var(--f950)}
+.prod button.preg{flex:none;border-color:var(--linea);color:#5a6a58;font-weight:600;font-size:12.5px;padding:8px}
+.vacio{padding:36px 10px;text-align:center;color:#5a6a58;grid-column:1/-1}
+.mas{display:block;margin:22px auto 0;border:1.5px solid var(--f950);background:#fff;color:var(--f950);border-radius:11px;padding:11px 26px;font:inherit;font-weight:700;cursor:pointer}
+.mas[hidden]{display:none}
+.mas:hover{background:var(--f950);color:#fff}
+.carro-btn{position:relative;border:1.5px solid var(--f950);background:#fff;color:var(--f950);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap}
+.carro-btn:hover{background:var(--mint-l)}
+.carro-btn b{display:inline-block;min-width:22px;margin-left:6px;background:var(--terra);color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;text-align:center}
+.velo{position:fixed;inset:0;background:rgba(20,30,20,.45);z-index:90}
+.velo[hidden],.cajon[hidden]{display:none}
+.cajon{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:#fff;z-index:91;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.2)}
+.cajon header{position:static;display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--linea)}
+.cajon h2{margin:0;font-size:19px}
+.cerrar{border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:var(--f950);padding:4px 8px}
+.cuerpo{flex:1;overflow:auto;padding:14px 18px}
+.linea{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--linea);font-size:14px}
+.linea .n{font-weight:600;line-height:1.3}
+.linea .t{font-weight:800;text-align:right}
+.cant{display:flex;gap:6px;align-items:center}
+.cant button{width:30px;height:30px;border-radius:8px;border:1px solid var(--linea);background:#fff;font-size:17px;font-weight:700;cursor:pointer}
+.cant button:disabled{opacity:.4;cursor:not-allowed}
+.cant .quita{width:auto;padding:0 8px;font-size:12.5px;font-weight:600;color:var(--terra-d);border:0;background:none;text-decoration:underline}
+.pie{border-top:1px solid var(--linea);padding:14px 18px;background:var(--cream)}
+.total{display:flex;justify-content:space-between;font-weight:800;font-size:18px;margin-bottom:10px}
+.pie label{display:block;font-size:13px;font-weight:700;margin:8px 0 3px}
+.nota{font-size:12.5px;color:#5a6a58;margin:8px 0}
+.error{color:#9a3f31;font-size:13.5px;font-weight:600;margin:8px 0}
+.lanzar{width:100%;border:0;background:var(--terra);color:#fff;border-radius:12px;padding:13px;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
+.error[hidden]{display:none}
+.lanzar:hover{background:var(--terra-d)}
+.lanzar:disabled{opacity:.6;cursor:wait}
+.listo{padding:26px 8px;text-align:center}
+.listo .ok{width:56px;height:56px;border-radius:50%;background:var(--mint);color:var(--f950);font-size:30px;display:flex;align-items:center;justify-content:center;margin:0 auto 10px}
+.listo .num{font-size:26px;font-weight:800;color:var(--f950);margin:4px 0 10px}
+.aviso-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--f950);color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:600;z-index:95;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+@media (max-width:860px){.barra{grid-template-columns:1fr 1fr}.barra .campo.q{grid-column:1/-1}}
+@media (max-width:560px){.barra{grid-template-columns:1fr}.cab{flex-wrap:wrap}.prod .acciones{flex-direction:column}.prod button.preg{padding:6px}}
+
 /* preguntas */
 .faq{display:grid;gap:10px;max-width:820px}
 details{border:1px solid var(--linea);border-radius:14px;background:#fff;padding:0}
@@ -145,21 +203,20 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   <div class="contenedor cab">
     <div class="logo">TIENDA <span>DEMO</span></div>
     <nav aria-label="Principal">
-      <a href="#productos" data-filtro="todos">Todo</a>
-      <a href="#productos" data-filtro="Lavado">Lavado</a>
-      <a href="#productos" data-filtro="Protección">Protección</a>
-      <a href="#productos" data-filtro="Accesorios">Accesorios</a>
-      <a href="#productos" data-filtro="Ruedas">Ruedas</a>
+      <a href="#productos">Catálogo</a>
+      <a href="#como">Cómo funciona</a>
+      <a href="#preguntas">Preguntas</a>
     </nav>
+    <button class="carro-btn" type="button" id="carro-abrir" aria-label="Abrir carrito">🛒 Carrito<b id="carro-n">0</b></button>
   </div>
 </header>
 
 <section class="hero">
   <div class="contenedor hero-grid">
     <div>
-      <span class="etiqueta">Asistente de cotizaciones</span>
-      <h1>Encuentra lo que necesitas y <span>recibe tu cotización en minutos</span></h1>
-      <p class="lead">Dile al asistente qué buscas. Te muestra opciones con precio real, tú eliges con un toque y descargas tu cotización en PDF.</p>
+      <span class="etiqueta">Tienda en línea con asistente</span>
+      <h1>Arma tu carrito y <span>retira tu pedido en la tienda</span></h1>
+      <p class="lead">Filtra el catálogo real por precio, marca y categoría, agrega al carrito y lanza tu pedido. O pídele ayuda al asistente y descarga tu cotización en PDF.</p>
       <div class="botones">
         <a class="btn principal" href="#productos">Ver productos</a>
         <button class="btn claro" type="button" id="abrir-chat">Probar el asistente</button>
@@ -192,97 +249,49 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   </div>
 </section>
 
-<section class="bloque">
+<section class="bloque" id="como">
   <div class="contenedor">
     <h2>Cómo funciona</h2>
     <p class="sub">Tres pasos, sin registrarte ni instalar nada.</p>
     <div class="pasos">
-      <div class="paso"><b>Pregunta por un producto</b><span>Escribe, por ejemplo, «cera», «shampoo» o «microfibra».</span></div>
-      <div class="paso"><b>Elige con un toque</b><span>Toca <strong>+ Agregar</strong> en el producto que te sirva y se suma a tu cotización.</span></div>
-      <div class="paso"><b>Descarga tu cotización</b><span>Escribe «cotizar» y recibe tu PDF con el total.</span></div>
+      <div class="paso"><b>Busca y filtra</b><span>Usa el buscador, la marca, la categoría o el rango de precio. Solo ves lo que hay disponible si quieres.</span></div>
+      <div class="paso"><b>Agrega a tu carrito</b><span>Elige la cantidad y revisa el total. ¿Dudas? Pregúntale al asistente.</span></div>
+      <div class="paso"><b>Lanza tu pedido</b><span>Déjanos tu nombre y un teléfono o correo. Lo retiras en la tienda y pagas al retirar.</span></div>
     </div>
   </div>
 </section>
 
 <section class="bloque" id="productos">
   <div class="contenedor">
-    <h2>Productos destacados</h2>
-    <p class="sub">Toca «Preguntar al asistente» y mira cómo responde con la información del catálogo.</p>
-    <div class="filtros" role="group" aria-label="Filtrar por categoría">
-      <button class="filtro" type="button" data-filtro="todos" aria-pressed="true">Todos</button>
-      <button class="filtro" type="button" data-filtro="Lavado" aria-pressed="false">Lavado</button>
-      <button class="filtro" type="button" data-filtro="Protección" aria-pressed="false">Protección</button>
-      <button class="filtro" type="button" data-filtro="Secado" aria-pressed="false">Secado</button>
-      <button class="filtro" type="button" data-filtro="Limpieza" aria-pressed="false">Limpieza</button>
-      <button class="filtro" type="button" data-filtro="Accesorios" aria-pressed="false">Accesorios</button>
-      <button class="filtro" type="button" data-filtro="Ruedas" aria-pressed="false">Ruedas</button>
+    <h2>Catálogo</h2>
+    <p class="sub">Precios y disponibilidad en vivo desde el inventario de la tienda.</p>
+    <div class="filtros" role="group" aria-label="Filtrar por categoría" id="cats"></div>
+    <div class="barra">
+      <input class="campo q" id="f-q" type="search" placeholder="Buscar producto (ej. shampoo, cera, microfibra)" aria-label="Buscar producto" maxlength="100">
+      <select class="campo" id="f-marca" aria-label="Marca"><option value="">Todas las marcas</option></select>
+      <select class="campo" id="f-orden" aria-label="Ordenar por">
+        <option value="nombre">Ordenar: nombre A–Z</option>
+        <option value="precio_asc">Precio: menor a mayor</option>
+        <option value="precio_desc">Precio: mayor a menor</option>
+      </select>
+      <div class="fila2">
+        <div class="precios"><span>Precio</span><input class="campo" id="f-min" type="number" inputmode="numeric" min="0" placeholder="Desde $" aria-label="Precio desde"><span>a</span><input class="campo" id="f-max" type="number" inputmode="numeric" min="0" placeholder="Hasta $" aria-label="Precio hasta"></div>
+        <label class="chk"><input type="checkbox" id="f-disp"> Solo disponibles</label>
+        <button class="limpiar" type="button" id="f-limpiar">Limpiar filtros</button>
+      </div>
     </div>
-    <div class="grid">
-      <article class="prod" data-cat="Lavado">
-        <div class="img" aria-hidden="true">V</div>
-        <span class="cat">Lavado</span>
-        <h3>Vonixx V-Floc 1,5 L – Shampoo Automotriz Concentrado (Lavado Ecológico)</h3>
-        <p class="precio">$22.990</p>
-        <button type="button" data-q="Vonixx V-Floc 1,5 L – Shampoo Automotriz Concentrado (Lavado Ecológico)">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Protección">
-        <div class="img" aria-hidden="true">V</div>
-        <span class="cat">Protección</span>
-        <h3>Vintex Cera Express 500 ml – Cera Líquida Protección y Brillo para Auto</h3>
-        <p class="precio">$8.990</p>
-        <button type="button" data-q="Vintex Cera Express 500 ml – Cera Líquida Protección y Brillo para Auto">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Secado">
-        <div class="img" aria-hidden="true">Z</div>
-        <span class="cat">Secado</span>
-        <h3>Zacs Toalla Microfibra 40x60cm 350gsm</h3>
-        <p class="precio">$4.990</p>
-        <button type="button" data-q="Zacs Toalla Microfibra 40x60cm 350gsm">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Ruedas">
-        <div class="img" aria-hidden="true">S</div>
-        <span class="cat">Ruedas</span>
-        <h3>SONAX LIMPIADOR DE LLANTAS STAR 750ML</h3>
-        <p class="precio">$8.990</p>
-        <button type="button" data-q="SONAX LIMPIADOR DE LLANTAS STAR 750ML">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Protección">
-        <div class="img" aria-hidden="true">C</div>
-        <span class="cat">Protección</span>
-        <h3>Chemical Guys Cera Y Sellador Instawax Carnauba</h3>
-        <p class="precio">$26.990</p>
-        <button type="button" data-q="Chemical Guys Cera Y Sellador Instawax Carnauba">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Limpieza">
-        <div class="img" aria-hidden="true">V</div>
-        <span class="cat">Limpieza</span>
-        <h3>Vintex Removex 5 L Desengrasante y Limpiador de Chasis – Desengrasante Concentrado para Suciedad Pesada</h3>
-        <p class="precio">$49.990</p>
-        <button type="button" data-q="Vintex Removex 5 L Desengrasante y Limpiador de Chasis – Desengrasante Concentrado para Suciedad Pesada">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Accesorios">
-        <div class="img" aria-hidden="true">Z</div>
-        <span class="cat">Accesorios</span>
-        <h3>Zacs Aplicador Neumatico</h3>
-        <p class="precio">$2.490</p>
-        <button type="button" data-q="Zacs Aplicador Neumatico">Preguntar al asistente</button>
-      </article>
-      <article class="prod" data-cat="Accesorios">
-        <div class="img" aria-hidden="true">M</div>
-        <span class="cat">Accesorios</span>
-        <h3>Motorlife Cepillo Limpieza Multiuso</h3>
-        <p class="precio">$9.690</p>
-        <button type="button" data-q="Motorlife Cepillo Limpieza Multiuso">Preguntar al asistente</button>
-      </article>
-    </div>
+    <p class="resumen" id="resumen" aria-live="polite"></p>
+    <div class="grid" id="grid"></div>
+    <button class="mas" type="button" id="mas" hidden>Ver más productos</button>
   </div>
 </section>
 
-<section class="bloque">
+<section class="bloque" id="preguntas">
   <div class="contenedor">
     <h2>Preguntas frecuentes</h2>
     <p class="sub">Lo que suelen preguntar quienes prueban el asistente.</p>
     <div class="faq">
+      <details><summary>¿Cómo funciona el pedido?</summary><p>Armas tu carrito y lanzas el pedido con tu nombre y un teléfono o correo. Las unidades quedan reservadas para ti al instante. Pasas a retirar a la tienda y pagas ahí mismo; no se cobra nada en línea.</p></details>
       <details><summary>¿Los precios y el stock son reales?</summary><p>Sí. El asistente lee el catálogo de la tienda, así que muestra los precios y la disponibilidad que el negocio tiene registrados en ese momento.</p></details>
       <details><summary>¿Qué pasa si pregunto algo que el asistente no sabe?</summary><p>Te lo dice con honestidad y te ofrece pasar tu consulta a una persona del equipo. Puedes dejar tu nombre y un teléfono o correo para que te contacten.</p></details>
       <details><summary>¿Puedo recibir la cotización por correo?</summary><p>Por ahora la descargas en PDF desde el chat. Si prefieres que te la envíen, el asistente deja tu solicitud para que una persona del equipo lo haga.</p></details>
@@ -298,34 +307,205 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   </div>
 </section>
 
-<footer>Maqueta de demostración &middot; los productos y precios provienen del catálogo cargado en el asistente</footer>
+<footer>Maqueta de demostración &middot; el catálogo, los precios y el stock provienen del inventario real del sistema</footer>
+
+<div class="velo" id="velo" hidden></div>
+<aside class="cajon" id="cajon" role="dialog" aria-modal="true" aria-labelledby="cajon-t" hidden>
+  <header><h2 id="cajon-t">Tu carrito</h2><button class="cerrar" type="button" id="cajon-x" aria-label="Cerrar carrito">×</button></header>
+  <div class="cuerpo" id="cajon-cuerpo"></div>
+  <div class="pie" id="cajon-pie"></div>
+</aside>
 
 <script src="/widget.js" data-titulo="Asistente de cotizaciones" defer></script>
 <script src="/nav.js" defer></script>
 <script>
 (function () {
-  var tarjetas = document.querySelectorAll('.prod');
-  var botones = document.querySelectorAll('.filtro');
+  var $ = function (id) { return document.getElementById(id); };
+  var CLP = function (n) { return '$' + Math.round(n).toLocaleString('es-CL'); };
+  var POR = 24;
+  var f = { q: '', categoria: '', marca: '', min: '', max: '', disp: false, orden: 'nombre', pagina: 1 };
+  var mostrados = []; var total = 0; var cargando = false; var turno = 0;
+  var carro = {};
 
-  function filtrar(cat) {
-    tarjetas.forEach(function (t) { t.hidden = !(cat === 'todos' || t.getAttribute('data-cat') === cat); });
-    botones.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-filtro') === cat ? 'true' : 'false'); });
+  // ---- carrito guardado en el navegador (si no se puede guardar, funciona igual mientras la página esté abierta)
+  try { carro = JSON.parse(localStorage.getItem('tienda_carrito') || '{}') || {}; } catch (e) { carro = {}; }
+  function guardar() { try { localStorage.setItem('tienda_carrito', JSON.stringify(carro)); } catch (e) {} }
+  function lineas() { return Object.keys(carro).map(function (k) { return carro[k]; }); }
+  function unidades() { return lineas().reduce(function (a, l) { return a + l.cantidad; }, 0); }
+  function monto() { return lineas().reduce(function (a, l) { return a + l.cantidad * l.precio; }, 0); }
+  function pintarContador() { $('carro-n').textContent = unidades(); }
+
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function toast(t) {
+    var d = el('div', 'aviso-toast', t); d.setAttribute('role', 'status'); document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, 2200);
   }
-  botones.forEach(function (b) { b.addEventListener('click', function () { filtrar(b.getAttribute('data-filtro')); }); });
-  document.querySelectorAll('nav a[data-filtro]').forEach(function (a) {
-    a.addEventListener('click', function () { filtrar(a.getAttribute('data-filtro')); });
+  function api(url, opciones) {
+    return fetch(url, opciones).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) { var e = new Error(typeof d.detail === 'string' ? d.detail : 'No pudimos completar la acción. Inténtalo de nuevo.'); e.status = r.status; throw e; }
+        return d;
+      });
+    });
+  }
+
+  // ---- catálogo
+  function consulta(pagina) {
+    var p = new URLSearchParams();
+    if (f.q) p.set('q', f.q); if (f.categoria) p.set('categoria', f.categoria); if (f.marca) p.set('marca', f.marca);
+    if (f.min !== '') p.set('precio_min', f.min); if (f.max !== '') p.set('precio_max', f.max);
+    if (f.disp) p.set('disponibles', '1');
+    p.set('orden', f.orden); p.set('pagina', pagina); p.set('por_pagina', POR);
+    return '/api/tienda/productos?' + p.toString();
+  }
+  function tarjeta(p) {
+    var a = el('article', 'prod');
+    var img = el('div', 'img', (p.nombre || '?').charAt(0).toUpperCase()); img.setAttribute('aria-hidden', 'true'); a.appendChild(img);
+    a.appendChild(el('span', 'cat', p.categoria || 'Producto'));
+    a.appendChild(el('h3', '', p.nombre));
+    a.appendChild(el('p', 'precio', CLP(p.precio)));
+    a.appendChild(el('span', 'estado' + (!p.disponible ? ' no' : (p.estado_texto !== 'Disponible' ? ' poco' : '')), p.estado_texto));
+    var ac = el('div', 'acciones');
+    var ag = el('button', 'agregar', p.disponible ? '+ Agregar' : 'Agotado'); ag.type = 'button'; ag.disabled = !p.disponible;
+    ag.addEventListener('click', function () { agregar(p); });
+    ac.appendChild(ag);
+    var pr = el('button', 'preg', 'Preguntar'); pr.type = 'button'; pr.title = 'Preguntar al asistente por este producto';
+    pr.addEventListener('click', function () { if (window.PitsChat) window.PitsChat.send(p.nombre); });
+    ac.appendChild(pr);
+    a.appendChild(ac);
+    return a;
+  }
+  function pintarGrid(vacioMsg) {
+    var g = $('grid'); g.textContent = '';
+    if (!mostrados.length) { g.appendChild(el('div', 'vacio', vacioMsg || 'No encontramos productos con esos filtros. Prueba quitando alguno.')); }
+    mostrados.forEach(function (p) { g.appendChild(tarjeta(p)); });
+    $('resumen').textContent = mostrados.length ? ('Mostrando ' + mostrados.length + ' de ' + total + ' productos') : '';
+    $('mas').hidden = mostrados.length >= total;
+  }
+  function cargar(sumar) {
+    var mi = ++turno; cargando = true;
+    if (!sumar) { f.pagina = 1; $('resumen').textContent = 'Buscando…'; }
+    return api(consulta(f.pagina)).then(function (d) {
+      if (mi !== turno) return;
+      total = d.total; mostrados = sumar ? mostrados.concat(d.items) : d.items; pintarGrid();
+    }).catch(function (e) {
+      if (mi !== turno) return;
+      mostrados = []; total = 0; pintarGrid('No pudimos cargar el catálogo en este momento. Inténtalo de nuevo en unos segundos.'); $('mas').hidden = true;
+    }).then(function () { cargando = false; });
+  }
+  var espera = null;
+  function recargar() { clearTimeout(espera); espera = setTimeout(function () { cargar(false); }, 250); }
+
+  function pintarCategorias(cats) {
+    var box = $('cats'); box.textContent = '';
+    [{ nombre: '', etiqueta: 'Todos' }].concat(cats.map(function (c) { return { nombre: c.nombre, etiqueta: c.nombre }; })).forEach(function (c) {
+      var b = el('button', 'filtro', c.etiqueta); b.type = 'button'; b.setAttribute('data-cat', c.nombre);
+      b.setAttribute('aria-pressed', f.categoria === c.nombre ? 'true' : 'false');
+      b.addEventListener('click', function () { setCategoria(c.nombre); });
+      box.appendChild(b);
+    });
+  }
+  function setCategoria(c) {
+    f.categoria = c;
+    document.querySelectorAll('#cats .filtro').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-cat') === c ? 'true' : 'false'); });
+    cargar(false);
+  }
+  api('/api/tienda/filtros').then(function (d) {
+    pintarCategorias(d.categorias.slice(0, 14));
+    d.marcas.forEach(function (m) { var o = el('option', '', m.nombre + ' (' + m.cantidad + ')'); o.value = m.nombre; $('f-marca').appendChild(o); });
+  }).catch(function () { pintarCategorias([]); });
+
+  $('f-q').addEventListener('input', function () { f.q = this.value.trim(); recargar(); });
+  $('f-marca').addEventListener('change', function () { f.marca = this.value; cargar(false); });
+  $('f-orden').addEventListener('change', function () { f.orden = this.value; cargar(false); });
+  $('f-min').addEventListener('input', function () { f.min = this.value.trim(); recargar(); });
+  $('f-max').addEventListener('input', function () { f.max = this.value.trim(); recargar(); });
+  $('f-disp').addEventListener('change', function () { f.disp = this.checked; cargar(false); });
+  $('f-limpiar').addEventListener('click', function () {
+    f = { q: '', categoria: '', marca: '', min: '', max: '', disp: false, orden: 'nombre', pagina: 1 };
+    $('f-q').value = ''; $('f-marca').value = ''; $('f-orden').value = 'nombre'; $('f-min').value = ''; $('f-max').value = ''; $('f-disp').checked = false;
+    setCategoria('');
   });
+  $('mas').addEventListener('click', function () { if (cargando) return; f.pagina += 1; cargar(true); });
+
+  // ---- carrito
+  function agregar(p) {
+    var l = carro[p.id] || { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: 0, max: p.max };
+    if (l.cantidad >= p.max) { toast('Llegaste al máximo disponible de este producto'); return; }
+    l.cantidad += 1; l.max = p.max; l.precio = p.precio; carro[p.id] = l; guardar(); pintarContador(); toast('Agregado al carrito');
+    if (!$('cajon').hidden) pintarCajon();
+  }
+  var ultimo = null;   // pedido recién lanzado
+  var errorForm = '';
+  function pintarCajon() {
+    var c = $('cajon-cuerpo'), pie = $('cajon-pie'); c.textContent = ''; pie.textContent = '';
+    if (ultimo) {
+      var l = el('div', 'listo');
+      l.appendChild(el('div', 'ok', '✓')); l.appendChild(el('h3', '', '¡Pedido recibido, ' + ultimo.cliente + '!'));
+      l.appendChild(el('div', 'num', 'Pedido N° ' + ultimo.numero));
+      l.appendChild(el('p', '', 'Total: ' + CLP(ultimo.total) + '. Retíralo en la tienda indicando este número; pagas al retirar.'));
+      l.appendChild(el('p', 'nota', 'Reservamos tus unidades. Si necesitas cambiar algo, escríbele al asistente o llama a la tienda.'));
+      c.appendChild(l);
+      var seguir = el('button', 'lanzar', 'Seguir comprando'); seguir.type = 'button';
+      seguir.addEventListener('click', function () { ultimo = null; cerrar(); cargar(false); });
+      pie.appendChild(seguir); return;
+    }
+    var ls = lineas();
+    if (!ls.length) { c.appendChild(el('p', 'vacio', 'Tu carrito está vacío. Agrega productos del catálogo.')); return; }
+    ls.forEach(function (l) {
+      var fila = el('div', 'linea');
+      fila.appendChild(el('div', 'n', l.nombre)); fila.appendChild(el('div', 't', CLP(l.cantidad * l.precio)));
+      var q = el('div', 'cant');
+      var menos = el('button', '', '−'); menos.type = 'button'; menos.setAttribute('aria-label', 'Quitar una unidad');
+      var num = el('span', '', String(l.cantidad)); num.setAttribute('aria-live', 'polite');
+      var mas = el('button', '', '+'); mas.type = 'button'; mas.setAttribute('aria-label', 'Agregar una unidad'); mas.disabled = l.cantidad >= l.max;
+      var quita = el('button', 'quita', 'Quitar'); quita.type = 'button';
+      menos.addEventListener('click', function () { l.cantidad -= 1; if (l.cantidad <= 0) delete carro[l.id]; cambio(); });
+      mas.addEventListener('click', function () { if (l.cantidad < l.max) { l.cantidad += 1; cambio(); } });
+      quita.addEventListener('click', function () { delete carro[l.id]; cambio(); });
+      q.appendChild(menos); q.appendChild(num); q.appendChild(mas); q.appendChild(quita);
+      fila.appendChild(q); fila.appendChild(el('div', '', CLP(l.precio) + ' c/u')); c.appendChild(fila);
+    });
+    var t = el('div', 'total'); t.appendChild(el('span', '', 'Total')); t.appendChild(el('span', '', CLP(monto()))); pie.appendChild(t);
+    var lb1 = el('label', '', 'Tu nombre'); lb1.setAttribute('for', 'p-nombre'); pie.appendChild(lb1);
+    var n = el('input', 'campo'); n.id = 'p-nombre'; n.maxLength = 60; n.autocomplete = 'name'; n.value = recordar('nombre'); pie.appendChild(n);
+    var lb2 = el('label', '', 'Teléfono o correo'); lb2.setAttribute('for', 'p-contacto'); pie.appendChild(lb2);
+    var k = el('input', 'campo'); k.id = 'p-contacto'; k.maxLength = 80; k.autocomplete = 'tel'; k.value = recordar('contacto'); pie.appendChild(k);
+    pie.appendChild(el('p', 'nota', 'Retiro en tienda. El pago se hace al retirar; no se cobra nada en línea.'));
+    var er = el('p', 'error', errorForm); er.id = 'p-error'; er.setAttribute('role', 'alert'); er.hidden = !errorForm; pie.appendChild(er);
+    var b = el('button', 'lanzar', 'Lanzar pedido'); b.type = 'button'; b.id = 'p-lanzar'; b.addEventListener('click', lanzar); pie.appendChild(b);
+  }
+  function recordar(k) { try { return localStorage.getItem('tienda_' + k) || ''; } catch (e) { return ''; } }
+  function recuerda(k, v) { try { localStorage.setItem('tienda_' + k, v); } catch (e) {} }
+  function cambio() { guardar(); pintarContador(); errorForm = ''; pintarCajon(); }
+  function lanzar() {
+    var nombre = $('p-nombre').value.trim(), contacto = $('p-contacto').value.trim();
+    var er = $('p-error');
+    function falla(m) { errorForm = m; er.textContent = m; er.hidden = false; }
+    if (nombre.length < 2) { falla('Escribe tu nombre.'); $('p-nombre').focus(); return; }
+    if (!contacto) { falla('Escribe un teléfono o correo para avisarte.'); $('p-contacto').focus(); return; }
+    var b = $('p-lanzar'); b.disabled = true; b.textContent = 'Enviando…'; er.hidden = true;
+    api('/api/tienda/pedido', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nombre: nombre, contacto: contacto, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
+      .then(function (d) {
+        recuerda('nombre', nombre); recuerda('contacto', contacto);
+        carro = {}; guardar(); pintarContador(); errorForm = ''; ultimo = d; pintarCajon();
+      }).catch(function (e) {
+        b.disabled = false; b.textContent = 'Lanzar pedido'; falla(e.message);
+      });
+  }
+  var foco = null;
+  function abrir() { foco = document.activeElement; ultimo = null; errorForm = ''; pintarCajon(); $('velo').hidden = false; $('cajon').hidden = false; document.body.style.overflow = 'hidden'; $('cajon-x').focus(); }
+  function cerrar() { $('velo').hidden = true; $('cajon').hidden = true; document.body.style.overflow = ''; if (foco && foco.focus) foco.focus(); }
+  $('carro-abrir').addEventListener('click', abrir);
+  $('cajon-x').addEventListener('click', function () { if (ultimo) { ultimo = null; cargar(false); } cerrar(); });
+  $('velo').addEventListener('click', function () { if (ultimo) { ultimo = null; cargar(false); } cerrar(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('cajon').hidden) { if (ultimo) ultimo = null; cerrar(); } });
 
   function abrirChat() { if (window.PitsChat && window.PitsChat.open) window.PitsChat.open(); else if (window.PitsChat) window.PitsChat.send('hola'); }
-  ['abrir-chat', 'abrir-chat-2'].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el) el.addEventListener('click', abrirChat);
-  });
+  ['abrir-chat', 'abrir-chat-2'].forEach(function (id) { var e = $(id); if (e) e.addEventListener('click', abrirChat); });
 
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-q]');
-    if (b && window.PitsChat) window.PitsChat.send(b.getAttribute('data-q'));
-  });
+  pintarContador(); cargar(false);
 })();
 </script>
 </body>

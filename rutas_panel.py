@@ -29,12 +29,15 @@ import interno
 import permisos
 import plataforma
 import reportes
+import tienda
 import usuarios_srv
 from base import ErrorNegocio
 
 _ENVIOS = {}                 # ip -> instantes de las últimas solicitudes públicas de derivación
 _ENVIOS_LOCK = threading.Lock()
 MAX_DERIVACIONES_IP = 10
+MAX_PEDIDOS_IP = 5
+_PEDIDOS_IP = {}              # ip -> instantes de los últimos pedidos de la tienda
 VENTANA_SEG = 600
 
 
@@ -443,6 +446,51 @@ def registrar(app):
         c = _contexto(request, "reportes.ver")
         ids, _ = _empresas_reporte(c, request)
         return reportes.opciones(ids)
+
+    # ================================================================ tienda en línea (pública, sin sesión)
+    def _empresa_tienda(codigo) -> int:
+        eid = empresas.id_por_codigo(codigo or "pits")
+        emp = empresas.obtener(eid) if eid else None
+        if emp is None or not ({"erp", "ventas"} & set(emp["modulos"])):
+            raise HTTPException(status_code=404, detail="La tienda no está disponible.")
+        return eid
+
+    @app.get("/api/tienda/filtros")
+    @api
+    def tienda_filtros(request: Request):
+        return tienda.filtros(_empresa_tienda(_q(request).get("empresa")))
+
+    @app.get("/api/tienda/productos")
+    @api
+    def tienda_productos(request: Request):
+        q = _q(request)
+        return tienda.productos(_empresa_tienda(q.get("empresa")), q)
+
+    @app.post("/api/tienda/pedido")
+    @api
+    def tienda_pedido(request: Request, datos: dict = Body(...)):
+        """Lanza el pedido del carrito: lo registra como venta de la Tienda web y descuenta el stock. Limita los pedidos por IP."""
+        auth._mismo_origen(request)
+        ip = _ip(request)
+        ahora = time.time()
+        with _ENVIOS_LOCK:
+            recientes = [t for t in _PEDIDOS_IP.get(ip, []) if ahora - t < VENTANA_SEG]
+            if len(recientes) >= MAX_PEDIDOS_IP:
+                _PEDIDOS_IP[ip] = recientes
+                raise HTTPException(status_code=429, detail="Hiciste varios pedidos seguidos. Espera unos minutos o habla con el equipo.")
+            recientes.append(ahora)
+            _PEDIDOS_IP[ip] = recientes
+            if len(_PEDIDOS_IP) > 5000:
+                _PEDIDOS_IP.clear()
+        d = _cuerpo(datos)
+        try:
+            return tienda.crear_pedido(_empresa_tienda(d.get("empresa")), d, ip)
+        except ErrorNegocio:
+            with _ENVIOS_LOCK:                       # un pedido rechazado (sin stock, datos incompletos) no cuenta para el límite
+                lista = _PEDIDOS_IP.get(ip, [])
+                if lista:
+                    lista.pop()
+            raise
 
     # ================================================================ asistente interno (chat solo para trabajadores)
     @app.post(P + "/asistente")

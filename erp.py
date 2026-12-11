@@ -436,7 +436,7 @@ def _descuento(subtotal: int, tipo, valor, cfg: dict, permisos) -> tuple:
     raise ErrorNegocio("Tipo de descuento no válido.")
 
 
-def crear_venta(empresa_id: int, usuario: dict, datos: dict, permisos, ip: str = "") -> dict:
+def crear_venta(empresa_id: int, usuario: dict, datos: dict, permisos, ip: str = "", exigir_caja: bool = True) -> dict:
     metodo = str(datos.get("metodo_pago") or "").strip()
     if metodo not in METODOS_PAGO:
         raise ErrorNegocio("Selecciona un método de pago válido.")
@@ -456,7 +456,7 @@ def crear_venta(empresa_id: int, usuario: dict, datos: dict, permisos, ip: str =
     with transaccion() as c:
         cfg = config_empresa(c, empresa_id)
         caja = _caja_abierta(c, empresa_id)
-        if caja is None and cfg.get("ventas_requieren_caja", True):
+        if caja is None and exigir_caja and cfg.get("ventas_requieren_caja", True):
             raise ErrorNegocio("Abre la caja antes de registrar ventas.", 409)
 
         lineas, subtotal = [], 0
