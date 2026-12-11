@@ -13,6 +13,7 @@ Protecciones (es una ruta pública, sin sesión)
   - Límite de pedidos por dirección IP (lo aplica la ruta), máximo de líneas y de unidades por pedido, validación de contacto.
   - Los precios y el stock se leen del servidor: el navegador solo envía qué producto y cuántas unidades.
 """
+import os
 import re
 
 import base
@@ -32,6 +33,30 @@ ORDENES = {
 }
 POCAS_UNIDADES = 5
 
+# Fotos de productos: img/productos/<nombre-del-producto>.(png|jpg|jpeg|webp)
+# El nombre del archivo es el nombre del producto en minúsculas, sin tildes y con guiones,
+# p. ej. «Chemical Guys Mr. Pink» -> chemical-guys-mr-pink.png. Se publican en /img/productos/.
+IMG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "img", "productos")
+_EXT_IMG = (".png", ".jpg", ".jpeg", ".webp")
+_fotos = {"mtime": None, "mapa": {}}
+
+
+def nombre_foto(nombre) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", plegar(nombre)).strip("-")
+
+
+def _foto(nombre):
+    """URL pública de la foto del producto, o None. La lista de archivos se relee solo si la carpeta cambió."""
+    try:
+        mtime = os.stat(IMG_DIR).st_mtime
+    except OSError:
+        return None
+    if _fotos["mtime"] != mtime:
+        _fotos["mapa"] = {os.path.splitext(a)[0].lower(): a for a in os.listdir(IMG_DIR) if a.lower().endswith(_EXT_IMG)}
+        _fotos["mtime"] = mtime
+    archivo = _fotos["mapa"].get(nombre_foto(nombre))
+    return "/img/productos/" + archivo if archivo else None
+
 
 def _publico(f) -> dict:
     stock = f["stock"] if f["stock_inicializado"] else 0
@@ -43,7 +68,8 @@ def _publico(f) -> dict:
     else:
         texto = "Disponible"
     return {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"], "categoria": f["categoria"], "marca": f["marca"],
-            "disponible": disponible, "estado_texto": texto, "max": min(stock, MAX_UNIDADES_LINEA) if disponible else 0}
+            "disponible": disponible, "estado_texto": texto, "max": min(stock, MAX_UNIDADES_LINEA) if disponible else 0,
+            "imagen": _foto(f["nombre"])}
 
 
 def filtros(empresa_id: int) -> dict:
