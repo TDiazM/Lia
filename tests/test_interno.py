@@ -316,3 +316,47 @@ class TestMejorasAsistente(BaseTest):
         lista = interno.no_entendidos(1)
         self.assertEqual(lista[0]["veces"], 2)
         self.assertEqual(interno.no_entendidos(2), [])
+
+
+class TestCajaConOpciones(BaseTest):
+    def setUp(self):
+        super().setUp()
+        self.adm = ctx("cliente")
+
+    def test_abrir_sin_monto_ofrece_montos_y_otro(self):
+        r = interno.responder(self.adm, "abre la caja")
+        self.assertEqual([o["texto"] for o in r["opciones"]], ["$0", "$5.000", "$10.000", "$20.000", "Otro monto"])
+        self.assertIsNone(r["confirmar"])
+        # cada opción lleva a la confirmación, y abrir con $0 es válido
+        r0 = interno.responder(self.adm, r["opciones"][0]["mensaje"])
+        self.assertIn("$0", r0["respuesta"])
+        interno.confirmar(self.adm, r0["confirmar"]["token"], True)
+        self.assertTrue(erp.caja_actual(1)["abierta"])
+        self.assertEqual(erp.caja_actual(1)["caja"]["monto_inicial"], 0)
+
+    def test_otro_monto_espera_un_numero_suelto(self):
+        r = interno.responder(self.adm, "abre la caja con otro monto")
+        self.assertIn("Escribe el monto", r["respuesta"])
+        r2 = interno.responder(self.adm, "$15.000")
+        self.assertIn("$15.000", r2["respuesta"])
+        interno.confirmar(self.adm, r2["confirmar"]["token"], True)
+        self.assertEqual(erp.caja_actual(1)["caja"]["monto_inicial"], 15000)
+
+    def test_un_numero_suelto_sin_contexto_no_abre_nada(self):
+        r = interno.responder(self.adm, "15000")
+        self.assertIsNone(r["confirmar"])
+        self.assertFalse(erp.caja_actual(1)["abierta"])
+
+    def test_cerrar_ofrece_el_efectivo_esperado(self):
+        erp.abrir_caja(1, self.adm.u, 20000)
+        r = interno.responder(self.adm, "cierra la caja")
+        self.assertIn("$20.000", r["opciones"][0]["texto"])
+        r2 = interno.responder(self.adm, r["opciones"][0]["mensaje"])
+        interno.confirmar(self.adm, r2["confirmar"]["token"], True)
+        self.assertFalse(erp.caja_actual(1)["abierta"])
+
+    def test_sin_permiso_no_ofrece_montos(self):
+        a = ctx("atencion", 3)
+        r = interno.responder(a, "abre la caja")
+        self.assertFalse(r["opciones"])
+        self.assertIn("no tiene permiso", r["respuesta"])

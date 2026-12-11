@@ -77,6 +77,7 @@ def _numeros(t: str) -> str:
 
 
 _CONTEXTO = {}                   # uid -> último producto del que se habló (para «agrega 5» sin repetir el nombre)
+_ESPERA = {}                     # uid -> monto que el asistente está esperando para abrir o cerrar la caja
 _CATALOGO = {}                   # empresa -> (vence, palabras de los nombres) para corregir errores de tipeo en productos
 
 
@@ -86,6 +87,17 @@ def _recordar(c, p):
         if len(_CONTEXTO) > 2000:
             for k in [k for k, v in _CONTEXTO.items() if v["vence"] < time.time()]:
                 del _CONTEXTO[k]
+
+
+def _esperar_monto(c, accion: str):
+    with _LOCK:
+        _ESPERA[c.u["id"]] = {"emp": c.emp, "accion": accion, "vence": time.time() + 300}
+
+
+def _monto_esperado(c):
+    with _LOCK:
+        x = _ESPERA.pop(c.u["id"], None)
+    return x["accion"] if x and x["emp"] == c.emp and x["vence"] >= time.time() else None
 
 
 def _ultimo(c):
@@ -660,28 +672,46 @@ def _a_anular(c, m, t):
     return _pedir_confirmacion(c, "anular", {"vid": v["id"], "numero": numero, "motivo": motivo}, resumen)
 
 
-def _a_abrir_caja(c, t):
+def _a_abrir_caja(c, t, monto=None):
     if not _tiene(c, "caja.operar"):
         return _sin_permiso("abrir la caja")
     if erp.caja_actual(c.emp)["abierta"]:
         return _r("La caja ya está abierta.")
-    resto = t.split("caja", 1)[1] if "caja" in t else ""
-    monto = _monto(resto)
     if monto is None:
-        return _r("¿Con cuánto dinero abres la caja? Escríbelo así: «abre la caja con 20000».")
+        resto = t.split("caja", 1)[1] if "caja" in t else ""
+        monto = _monto(resto)
+    if monto is None:
+        if re.search(r"\botro\b", t):
+            _esperar_monto(c, "abrir")
+            return _r("Escribe el monto con el que abres la caja, por ejemplo: «15000».")
+        return _r("¿Con cuánto dinero abres la caja?", opciones=[
+            {"texto": "$0", "mensaje": "abre la caja con 0", "etiqueta": "Abrir la caja con $0"},
+            {"texto": "$5.000", "mensaje": "abre la caja con 5000", "etiqueta": "Abrir la caja con $5.000"},
+            {"texto": "$10.000", "mensaje": "abre la caja con 10000", "etiqueta": "Abrir la caja con $10.000"},
+            {"texto": "$20.000", "mensaje": "abre la caja con 20000", "etiqueta": "Abrir la caja con $20.000"},
+            {"texto": "Otro monto", "mensaje": "abre la caja con otro monto", "etiqueta": "Abrir la caja con otro monto"}])
     return _pedir_confirmacion(c, "abrir_caja", {"monto": monto}, f"Voy a abrir la caja con {_pesos(monto)}. ¿Confirmas?")
 
 
-def _a_cerrar_caja(c, t):
+def _a_cerrar_caja(c, t, monto=None):
     if not _tiene(c, "caja.operar"):
         return _sin_permiso("cerrar la caja")
     x = erp.caja_actual(c.emp)
     if not x["abierta"]:
         return _r("La caja ya está cerrada.")
-    resto = t.split("caja", 1)[1] if "caja" in t else ""
-    monto = _monto(resto)
     if monto is None:
-        return _r("Cuenta el efectivo y dime el monto real: «cierra la caja con 85000».")
+        resto = t.split("caja", 1)[1] if "caja" in t else ""
+        monto = _monto(resto)
+    if monto is None:
+        if re.search(r"\botro\b", t):
+            _esperar_monto(c, "cerrar")
+            return _r("Cuenta el efectivo y escribe el monto real, por ejemplo: «85000».")
+        esperado = x["totales"].get("saldo_esperado")
+        ops = []
+        if esperado is not None:
+            ops.append({"texto": f"{_pesos(esperado)} (lo que debería haber)", "mensaje": f"cierra la caja con {int(esperado)}", "etiqueta": f"Cerrar la caja con {_pesos(esperado)}"})
+        ops.append({"texto": "Otro monto", "mensaje": "cierra la caja con otro monto", "etiqueta": "Cerrar la caja con otro monto"})
+        return _r("Cuenta el efectivo del cajón. ¿Con cuánto cierras la caja?", opciones=ops)
     return _pedir_confirmacion(c, "cerrar_caja", {"monto": monto}, f"Voy a cerrar la caja con un efectivo contado de {_pesos(monto)}. ¿Confirmas?")
 
 
@@ -708,6 +738,11 @@ def responder(c, mensaje: str) -> dict:
     g = _guia(c, t)
     if g:
         return g
+    if re.fullmatch(r"\$?\s*\d[\d\.,]*", t):
+        accion = _monto_esperado(c)
+        if accion:
+            monto = _monto(t)
+            return _a_abrir_caja(c, t, monto) if accion == "abrir" else _a_cerrar_caja(c, t, monto)
     if re.search(r"\b(?:gracias|muchas gracias|vale|listo|perfecto|genial|ok|okey|chao|adios|hasta luego)\b", t) and len(t.split()) <= 4:
         return _r("¡De nada! Aquí estoy para lo que necesites.", sugerencias=_menu(c)[:4])
     if re.search(r"\b(?:no puedes|no sabes|por que no|no lo haces|no pudiste|no funciona)\b", t) and len(t.split()) <= 6:
