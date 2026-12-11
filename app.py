@@ -923,3 +923,8 @@ def crear_ticket(data: TicketEntrada):
 # Archivos del tótem y del panel de bodega (HTML/CSS/JS estáticos): /totem/totem.html y /totem/bodega.html
 if os.path.isdir(TOTEM_DIR):
     app.mount("/totem", StaticFiles(directory=TOTEM_DIR), name="totem")
+
+# Fotos de productos de la tienda en línea: /img/productos/<archivo> (ver tienda.IMG_DIR)
+IMG_DIR = os.path.join(BASE_DIR, "img")
+if os.path.isdir(IMG_DIR):
+    app.mount("/img", StaticFiles(directory=IMG_DIR), name="img")

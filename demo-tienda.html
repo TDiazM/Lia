@@ -91,6 +91,8 @@ h2{margin:0 0 6px;font-size:clamp(22px,3vw,28px);letter-spacing:-.01em}
 .prod:hover{box-shadow:0 14px 30px rgba(40,54,39,.12);transform:translateY(-2px)}
 .prod[hidden]{display:none}
 .img{height:120px;border-radius:12px;background:linear-gradient(135deg,var(--mint),var(--mint-l));display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:800;color:var(--f800)}
+.img.con-foto{background:#fff}
+.img img{width:100%;height:100%;object-fit:contain;padding:8px}
 .cat{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--f600);font-weight:700;margin-top:4px}
 .prod h3{margin:0;font-size:14px;font-weight:600;line-height:1.35;min-height:57px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .precio{margin:2px 0 6px;font-weight:800;font-size:19px;color:var(--f950)}
@@ -378,7 +380,14 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   }
   function tarjeta(p) {
     var a = el('article', 'prod');
-    var img = el('div', 'img', (p.nombre || '?').charAt(0).toUpperCase()); img.setAttribute('aria-hidden', 'true'); a.appendChild(img);
+    var img = el('div', 'img');
+    if (p.imagen) {
+      var foto = el('img'); foto.src = p.imagen; foto.alt = p.nombre || ''; foto.loading = 'lazy';
+      img.classList.add('con-foto'); img.appendChild(foto);
+    } else {
+      img.textContent = (p.nombre || '?').charAt(0).toUpperCase(); img.setAttribute('aria-hidden', 'true');
+    }
+    a.appendChild(img);
     a.appendChild(el('span', 'cat', p.categoria || 'Producto'));
     a.appendChild(el('h3', '', p.nombre));
     a.appendChild(el('p', 'precio', CLP(p.precio)));
