@@ -91,3 +91,20 @@ class TestPonerStock(BaseTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPrepararPruebas(BaseTest):
+    def test_ubicacion_y_minimo_para_todos_sin_tocar_el_stock(self):
+        import preparar_pruebas
+        u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        a = erp.crear_producto(1, u, {"codigo": "A", "nombre": "Cera", "precio": 1000, "stock": 10})
+        b = erp.crear_producto(1, u, {"codigo": "B", "nombre": "Shampoo", "precio": 2000, "stock": 3, "ubicacion": "Estante 9"})
+        r = preparar_pruebas.preparar(1, "Bodega 1", 4)
+        self.assertEqual(r["productos"], 2)
+        for p in (a, b):
+            x = erp.obtener_producto(1, p["id"])
+            self.assertEqual((x["ubicacion"], x["stock_minimo"]), ("Bodega 1", 4))
+        self.assertEqual(erp.obtener_producto(1, b["id"])["stock"], 3)
+        self.assertEqual(erp.obtener_producto(1, b["id"])["estado_stock"], "bajo")      # 3 ≤ 4: ahora sí hay alerta
+        self.assertEqual(erp.obtener_producto(1, a["id"])["estado_stock"], "disponible")
+        preparar_pruebas.preparar(1, "Bodega 1", 4)        # repetirlo no falla
