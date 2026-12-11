@@ -25,6 +25,7 @@ import db
 import derivaciones
 import empresas
 import erp
+import interno
 import permisos
 import plataforma
 import reportes
@@ -442,6 +443,25 @@ def registrar(app):
         c = _contexto(request, "reportes.ver")
         ids, _ = _empresas_reporte(c, request)
         return reportes.opciones(ids)
+
+    # ================================================================ asistente interno (chat solo para trabajadores)
+    @app.post(P + "/asistente")
+    @api
+    def asistente(request: Request, datos: dict = Body(...)):
+        """Chat interno: consultas, ayuda y acciones con confirmación. Cada respuesta respeta los permisos del trabajador."""
+        c = _contexto(request, mutar=True)
+        if not c.emp:
+            raise HTTPException(status_code=403, detail="El asistente interno es para el personal de una empresa.")
+        return interno.responder(c, _cuerpo(datos).get("mensaje", ""))
+
+    @app.post(P + "/asistente/confirmar")
+    @api
+    def asistente_confirmar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, mutar=True)
+        if not c.emp:
+            raise HTTPException(status_code=403, detail="El asistente interno es para el personal de una empresa.")
+        d = _cuerpo(datos)
+        return interno.confirmar(c, d.get("token", ""), bool(d.get("aceptar")))
 
     @app.get(P + "/inicio/semana")
     @api

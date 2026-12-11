@@ -307,3 +307,29 @@ class TestDetalleSoloAdminsLia(RutasBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAsistenteInternoRutas(RutasBase):
+    def test_sin_sesion_y_admin_general_no_entran(self):
+        self.assertEqual(self.codigo("POST", "/api/panel/asistente", datos={"mensaje": "hola"}), 401)
+        adm = self.token(self.usuario("plataforma", "admin"))
+        self.assertEqual(self.codigo("POST", "/api/panel/asistente", adm, datos={"mensaje": "hola"}), 403)
+
+    def test_flujo_con_confirmacion_por_rutas(self):
+        t = self.token(self.usuario("adm", "cliente"))
+        p = self.llamar("POST", "/api/panel/catalogo", t, datos={"codigo": "V1", "nombre": "Cera Premium", "precio": 10000, "stock": 5})
+        r = self.llamar("POST", "/api/panel/asistente", t, datos={"mensaje": "ajusta el stock de cera premium a 9"})
+        self.assertTrue(r["confirmar"])
+        self.assertEqual(self.llamar("GET", f"/api/panel/catalogo/{p['id']}", t)["stock"], 5)
+        self.llamar("POST", "/api/panel/asistente/confirmar", t, datos={"token": r["confirmar"]["token"], "aceptar": True})
+        self.assertEqual(self.llamar("GET", f"/api/panel/catalogo/{p['id']}", t)["stock"], 9)
+
+    def test_atencion_no_puede_cambiar_stock_ni_con_el_chat(self):
+        a = self.token(self.usuario("aten", "atencion"))
+        r = self.llamar("POST", "/api/panel/asistente", a, datos={"mensaje": "agrega 3 de cera"})
+        self.assertIsNone(r["confirmar"])
+        self.assertIn("no tiene permiso", r["respuesta"])
+
+    def test_origen_distinto_rechazado(self):
+        t = self.token(self.usuario("adm", "cliente"))
+        self.assertEqual(self.codigo("POST", "/api/panel/asistente", t, datos={"mensaje": "hola"}, origen="http://malo.example"), 403)

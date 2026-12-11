@@ -121,6 +121,31 @@
     main{padding:14px 12px 50px}
     dl{grid-template-columns:1fr}
   }
+  /* Asistente interno */
+  .asis-btn{position:fixed;right:18px;bottom:18px;z-index:40;border:0;border-radius:999px;background:var(--forest-900);color:var(--cream-50);font:inherit;font-weight:700;font-size:14px;padding:12px 18px;cursor:pointer;box-shadow:0 6px 18px rgba(40,54,39,.28)}
+  .asis-btn:hover{background:var(--forest-800)}
+  .asis-btn:focus-visible,.asis-x:focus-visible,.asis-op:focus-visible,.asis-sg:focus-visible,.asis-si:focus-visible,.asis-no:focus-visible,.asis-env:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+  .asis{position:fixed;right:18px;bottom:18px;z-index:41;width:380px;max-width:calc(100vw - 24px);height:min(600px,calc(100vh - 36px));display:none;flex-direction:column;background:var(--cream-50);border:1px solid var(--mint-200);border-radius:18px;box-shadow:0 14px 40px rgba(40,54,39,.3);overflow:hidden}
+  .asis.abierto{display:flex}
+  .asis-cab{background:var(--forest-900);color:var(--cream-50);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .asis-cab b{font-size:15px}.asis-cab small{display:block;opacity:.8;font-size:11.5px}
+  .asis-x{background:none;border:0;color:var(--cream-50);font-size:22px;line-height:1;cursor:pointer;padding:2px 8px;border-radius:8px}
+  .asis-msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .asis-m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.45;word-break:break-word}
+  .asis-m.bot{background:#fff;border:1px solid var(--mint-200);align-self:flex-start}
+  .asis-m.user{background:var(--forest-900);color:var(--cream-50);align-self:flex-end}
+  .asis-t{margin-top:6px;padding:7px 9px;border:1px solid var(--mint-200);border-radius:10px;background:var(--cream-50);font-size:13px}
+  .asis-t b{display:block}.asis-t span{color:rgba(40,54,39,.75)}
+  .asis-fila{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .asis-op,.asis-sg,.asis-si,.asis-no{font:inherit;font-size:13px;border-radius:10px;padding:7px 11px;cursor:pointer;border:1px solid var(--mint-200);background:var(--cream-50);color:var(--forest-950);text-align:left}
+  .asis-op:hover,.asis-sg:hover,.asis-no:hover{background:var(--mint-100)}
+  .asis-si{background:var(--terra);border-color:var(--terra);color:#fff;font-weight:700}.asis-si:hover{background:var(--terra-600)}
+  .asis-form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--mint-200);background:var(--cream-50)}
+  .asis-form input{flex:1;min-width:0;font:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--mint-200);border-radius:10px;background:#fff}
+  .asis-env{border:0;border-radius:10px;background:var(--forest-900);color:var(--cream-50);font:inherit;font-weight:700;font-size:14px;padding:0 14px;cursor:pointer}
+  .asis-env:disabled{opacity:.5;cursor:default}
+  @media (max-width:600px){.asis{right:8px;bottom:8px;width:calc(100vw - 16px);height:calc(100vh - 16px)}.asis-btn{right:12px;bottom:12px}}
+  @media print{.asis,.asis-btn{display:none!important}}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -1390,9 +1415,64 @@
       ctx = c;
       if (c.debe_cambiar_clave) { $vista.innerHTML = '<div class="nota">Define una contraseña nueva para continuar.</div>'; $('menu').innerHTML = ''; formClave(true); return; }
       var h = (location.hash || '').slice(1); if (VISTAS[h] && c.secciones.some(function (s) { return s.id === h; })) seccion = h;
-      pintarEncabezado(); pintarMenu(); cargar();
+      pintarEncabezado(); pintarMenu(); cargar(); montarAsistente();
     }, function (e) { if (e.message !== 'login') $vista.innerHTML = '<div class="aviso">No pudimos conectar con el servidor.</div>'; });
   }
+  // ------------------------------------------------------------ asistente interno (chat solo para el personal)
+  var asisListo = false;
+  function montarAsistente() {
+    if (asisListo || !ctx || !ctx.empresa || !ctx.empresa.id || ctx.usuario.rol === 'admin') return;
+    asisListo = true;
+    var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'asis-btn'; btn.textContent = '💬 Asistente'; btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'asis');
+    var p = document.createElement('div'); p.className = 'asis'; p.id = 'asis'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Asistente interno');
+    p.innerHTML = '<div class="asis-cab"><div><b>Asistente interno</b><small>Solo para el equipo · pide confirmación antes de cambiar algo</small></div><button type="button" class="asis-x" aria-label="Cerrar el asistente">×</button></div>' +
+      '<div class="asis-msgs" id="asis-msgs" aria-live="polite"></div>' +
+      '<form class="asis-form"><input id="asis-in" type="text" maxlength="300" autocomplete="off" placeholder="Escribe tu consulta…" aria-label="Mensaje para el asistente"><button class="asis-env" type="submit">Enviar</button></form>';
+    document.body.appendChild(btn); document.body.appendChild(p);
+    var msgs = p.querySelector('#asis-msgs'), inp = p.querySelector('#asis-in'), env = p.querySelector('.asis-env'), ocupado = false, saludado = false;
+    function bajar() { msgs.scrollTop = msgs.scrollHeight; }
+    function burbuja(clase, texto) { var d = document.createElement('div'); d.className = 'asis-m ' + clase; d.innerHTML = esc(texto).replace(/\n/g, '<br>'); msgs.appendChild(d); bajar(); return d; }
+    function fila(d) { var f = document.createElement('div'); f.className = 'asis-fila'; d.appendChild(f); return f; }
+    function pintar(r) {
+      var d = burbuja('bot', r.respuesta);
+      (r.tarjetas || []).forEach(function (t) { var x = document.createElement('div'); x.className = 'asis-t'; x.innerHTML = '<b>' + esc(t.nombre) + '</b><span>' + esc(t.detalle || '') + '</span>'; d.appendChild(x); });
+      if (r.opciones && r.opciones.length) { var f = fila(d); r.opciones.forEach(function (o) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = o.texto; b.addEventListener('click', function () { enviar(o.mensaje, o.etiqueta || o.texto); }); f.appendChild(b); }); }
+      if (r.confirmar) {
+        var f2 = fila(d), si = document.createElement('button'), no = document.createElement('button');
+        si.type = no.type = 'button'; si.className = 'asis-si'; no.className = 'asis-no'; si.textContent = 'Sí, confirmar'; no.textContent = 'Cancelar';
+        function decidir(ok) { si.disabled = no.disabled = true; confirmar(r.confirmar.token, ok); }
+        si.addEventListener('click', function () { decidir(true); }); no.addEventListener('click', function () { decidir(false); });
+        f2.appendChild(si); f2.appendChild(no);
+      }
+      if (r.sugerencias && r.sugerencias.length) { var f3 = fila(d); r.sugerencias.forEach(function (t) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-sg'; b.textContent = t; b.addEventListener('click', function () { enviar(t); }); f3.appendChild(b); }); }
+      bajar();
+    }
+    function terminar() { ocupado = false; env.disabled = false; }
+    function enviar(mensaje, etiqueta) {
+      mensaje = String(mensaje || '').trim(); if (!mensaje || ocupado) return;
+      ocupado = true; env.disabled = true; burbuja('user', etiqueta || mensaje);
+      var espera = burbuja('bot', 'Escribiendo…');
+      api('POST', '/asistente', { mensaje: mensaje }).then(function (r) { espera.remove(); pintar(r); terminar(); }, function (e) { espera.remove(); burbuja('bot', 'No pude responder: ' + e.message); terminar(); });
+    }
+    function confirmar(token, ok) {
+      ocupado = true; env.disabled = true;
+      api('POST', '/asistente/confirmar', { token: token, aceptar: ok }).then(function (r) {
+        pintar(r); terminar();
+        if (ok && /^(Hecho|Venta N|Caja )/.test(r.respuesta)) { refrescarAlertas(); if (['inicio', 'inventario', 'ventas', 'caja', 'catalogo'].indexOf(seccion) >= 0) cargar(); }
+      }, function (e) { burbuja('bot', 'No pude hacerlo: ' + e.message); terminar(); });
+    }
+    function abrir() {
+      p.classList.add('abierto'); btn.style.display = 'none'; btn.setAttribute('aria-expanded', 'true');
+      if (!saludado) { saludado = true; ocupado = true; api('POST', '/asistente', { mensaje: 'hola' }).then(function (r) { pintar(r); terminar(); }, function () { burbuja('bot', 'Hola, escríbeme tu consulta.'); terminar(); }); }
+      setTimeout(function () { inp.focus(); }, 0);
+    }
+    function cerrar() { p.classList.remove('abierto'); btn.style.display = ''; btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+    btn.addEventListener('click', abrir);
+    p.querySelector('.asis-x').addEventListener('click', cerrar);
+    p.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
+    p.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); var t = inp.value; inp.value = ''; enviar(t); });
+  }
+
   iniciar();
 })();
 </script>
