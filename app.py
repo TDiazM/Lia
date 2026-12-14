@@ -1,6 +1,7 @@
 import difflib
 import json
 import os
+import math
 import re
 import secrets
 import sqlite3
@@ -309,7 +310,23 @@ def correcciones_de(consulta: str, empresa_id: int = 1) -> dict:
 
 
 @registrar_api("Catálogo de productos")
+def _sinonimos_de(termino: str) -> set:
+    """Palabras equivalentes a `termino` según los grupos de sinónimos («llantas» ~ «neumaticos»)."""
+    out = set()
+    for grupo in grupos_sinonimos:
+        if any(_equivalentes(termino, g) for g in grupo):
+            out.update(g for g in grupo if g != termino)
+    return out
+
+
+def _coincide(termino: str, prod) -> bool:
+    return _puntaje_termino(termino, prod["nombre_n"], 1.0, 0) > 0 or _puntaje_termino(termino, prod["detalle_n"], 0, 1.0) > 0
+
+
 def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id: int = 1):
+    """Recuperación de productos para el chatbot (la «R» de un sistema RAG): puntaje por palabra, sinónimos y corrección de tipeos,
+    más dos ajustes que ordenan mejor: las palabras poco comunes valen más (IDF) y los productos que cumplen todas
+    las palabras de la búsqueda van antes que los que cumplen solo algunas."""
     catalogo = cargar_catalogo(empresa_id)
     originales, sinonimos = expandir_terminos(consulta)
     if not originales:
@@ -317,16 +334,37 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
 
     corregidas = corregir_terminos(originales, catalogo)      # errores de tipeo: se buscan también con la palabra corregida
     sinonimos = list(sinonimos) + [c for c in corregidas.values() if c not in sinonimos and c not in originales]
+
+    # Peso por palabra: cuántos productos la contienen. Una palabra rara («carnauba») pesa más que una común («cera»).
+    n = max(len(catalogo), 1)
+    pesos = {}
+    if len(originales) > 1:
+        idf = {}
+        for t in originales:
+            df = sum(1 for prod in catalogo if _coincide(t, prod))
+            idf[t] = math.log(1 + n / (1 + df))
+        media = sum(idf.values()) / len(idf) or 1.0
+        pesos = {t: min(max(v / media, 0.6), 1.8) for t, v in idf.items()}
+    cercanos = {t: _sinonimos_de(t) | ({corregidas[t]} if t in corregidas else set()) for t in originales} if len(originales) > 1 else {}
+
     puntuados = []
     for prod in catalogo:
-        score = 0.0
+        score, cubiertas = 0.0, 0.0
         for t in originales:
-            score += _puntaje_termino(t, prod["nombre_n"], 3.0, 0)
-            score += _puntaje_termino(t, prod["detalle_n"], 0, 1.0)
+            w = pesos.get(t, 1.0)
+            pt = w * (_puntaje_termino(t, prod["nombre_n"], 3.0, 0) + _puntaje_termino(t, prod["detalle_n"], 0, 1.0))
+            score += pt
+            if pesos:
+                if pt > 0:
+                    cubiertas += 1.0
+                elif any(_coincide(x, prod) for x in cercanos[t]):
+                    cubiertas += 0.7                      # lo cumple con un sinónimo o una corrección
         for t in sinonimos:
             score += _puntaje_termino(t, prod["nombre_n"], 2.5 if t in corregidas.values() else 1.0, 0)
             score += _puntaje_termino(t, prod["detalle_n"], 0, 0.3)
         if score > 0:
+            if pesos:
+                score *= 0.4 + 0.6 * (cubiertas / len(originales))
             puntuados.append((score, prod))
 
     puntuados.sort(key=lambda x: (-x[0], x[1]["id"]))
@@ -335,6 +373,18 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
          "categoria": p.get("categoria", ""), "marca": p.get("marca", ""), "nombre_n": p["nombre_n"]}
         for _, p in puntuados[:limite]
     ]
+
+
+def contexto_para_ia(consulta: str, limite: int = 5, empresa_id: int = 1) -> list:
+    """Hechos de los productos más relevantes, listos para entregárselos a un modelo de lenguaje si algún día se conecta uno
+    (la «A» de RAG). Precio y stock salen siempre de la base de datos; el modelo nunca los inventa."""
+    detalle = {p["id"]: p for p in cargar_catalogo(empresa_id)}
+    hechos = []
+    for r in buscar_productos(consulta, limite, empresa_id):
+        p = detalle.get(r["id"], {})
+        hechos.append({"id": r["id"], "nombre": r["nombre"], "precio": r["precio"], "stock": r["stock"], "marca": r["marca"],
+                       "categoria": r["categoria"], "descripcion": (p.get("detalle_n") or "")[:300]})
+    return hechos
 
 
 # ---------------------------------------------------------------- PDF

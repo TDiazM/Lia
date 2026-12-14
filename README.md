@@ -320,3 +320,16 @@ Nota: esta configuración se escribió y se revisó, pero no pudo ejecutarse des
 ## Imágenes: optimizar sin perder los originales
 `python optimizar_imagenes.py` crea copias más livianas en `imagenes_optimizadas/` (misma estructura de carpetas, máximo 1600 px) y **no toca los originales**; si una copia no resulta más liviana, no se guarda.
 Opciones: `--max`, `--calidad`, `--solo-ver`. Tú decides qué copias usar en `img/productos/`. Ver `tests/test_imagenes.py`.
+
+## Búsqueda de productos del chatbot (mejorada, sin IA externa)
+
+El chatbot encuentra productos con una búsqueda propia, sin conexión a servicios externos ni claves.
+Ahora ordena mejor los resultados:
+
+- Las palabras poco comunes de la consulta pesan más que las comunes (en «cera en pasta carnauba», «carnauba» manda más que «cera»).
+- Los productos que cumplen todas las palabras van antes que los que cumplen solo algunas. Un sinónimo (`keywords.json`) o un tipeo corregido también cuenta.
+- Precio y stock salen siempre de la base de datos.
+
+`app.contexto_para_ia(consulta, limite, empresa_id)` entrega los hechos de los productos más relevantes (nombre, precio, stock, marca, categoría y descripción). Está pensada para que, si algún día se conecta un modelo de lenguaje, este responda solo con datos reales. Sin ese modelo, esto es recuperación de información y no un sistema RAG completo.
+
+Pruebas: `tests/test_busqueda_rag.py`.

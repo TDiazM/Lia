@@ -1,0 +1,60 @@
+"""Búsqueda de productos del chatbot: los productos que cumplen todas las palabras van primero y las palabras raras pesan más."""
+from helpers import BaseTest  # noqa: F401  (debe ir antes que fastapi)
+import unittest
+
+from base import plegar
+
+
+def _p(i, nombre, detalle="", precio=1000, stock=5, marca="", categoria=""):
+    return {"id": i, "nombre": nombre, "precio": precio, "stock": stock, "marca": marca, "categoria": categoria,
+            "nombre_n": plegar(nombre), "detalle_n": plegar(detalle)}
+
+
+CATALOGO = [
+    _p(1, "Cera Express Líquida Brillo", "cera liquida para auto", precio=9000),
+    _p(2, "Black Wax Premium Cera para Autos Negros", "cera para autos negros", precio=15000),
+    _p(3, "Toalla Microfibra Borde Negro 40x40", "toalla negra", precio=3000),
+    _p(4, "Cera Pasta con Carnauba 230g", "cera en pasta carnauba", precio=12000, stock=2),
+    _p(5, "Cera Rápida en Spray Carnauba", "mantenimiento", precio=8000),
+    _p(6, "Limpiador de Tapicería y Alfombras", "limpia tapiceria", precio=7000),
+    _p(7, "Limpiador de Parabrisas", "vidrios", precio=2500),
+    _p(8, "Shampoo Ph Neutro 1,5 L", "lavado de autos", precio=6000),
+]
+
+
+class TestBusquedaRecuperacion(unittest.TestCase):
+    def setUp(self):
+        import app
+        self.app = app
+        self.original = app.cargar_catalogo
+        app.cargar_catalogo = lambda empresa_id=1: CATALOGO
+        self.addCleanup(setattr, app, "cargar_catalogo", self.original)
+
+    def ids(self, consulta, n=5):
+        return [r["id"] for r in self.app.buscar_productos(consulta, n)]
+
+    def test_el_que_cumple_todas_las_palabras_va_primero(self):
+        self.assertEqual(self.ids("cera en pasta carnauba")[0], 4)
+        self.assertEqual(self.ids("cera para auto negro")[0], 2)
+
+    def test_una_sola_palabra_sigue_funcionando_igual(self):
+        self.assertEqual(set(self.ids("cera")), {1, 2, 4, 5})
+        self.assertEqual(self.ids("shampoo"), [8])
+
+    def test_producto_que_cumple_con_sinonimo_igual_aparece(self):
+        self.assertIn(6, self.ids("limpia tapiz"))             # «tapiz» ~ «tapicería»
+
+    def test_no_devuelve_productos_sin_relacion(self):
+        self.assertEqual(self.ids("zzzz"), [])
+        self.assertNotIn(7, self.ids("cera pasta"))
+
+    def test_contexto_para_ia_trae_hechos_de_la_base(self):
+        h = self.app.contexto_para_ia("cera pasta carnauba", 2)
+        self.assertEqual(h[0]["id"], 4)
+        self.assertEqual((h[0]["precio"], h[0]["stock"]), (12000, 2))      # precio y stock salen del catálogo
+        self.assertLessEqual(len(h[0]["descripcion"]), 300)
+        self.assertEqual(set(h[0]), {"id", "nombre", "precio", "stock", "marca", "categoria", "descripcion"})
+
+
+if __name__ == "__main__":
+    unittest.main()
