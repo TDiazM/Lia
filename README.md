@@ -321,7 +321,22 @@ Nota: esta configuración se escribió y se revisó, pero no pudo ejecutarse des
 `python optimizar_imagenes.py` crea copias más livianas en `imagenes_optimizadas/` (misma estructura de carpetas, máximo 1600 px) y **no toca los originales**; si una copia no resulta más liviana, no se guarda.
 Opciones: `--max`, `--calidad`, `--solo-ver`. Tú decides qué copias usar en `img/productos/`. Ver `tests/test_imagenes.py`.
 
-## Búsqueda de productos del chatbot (mejorada, sin IA externa)
+## Búsqueda de productos del chatbot (motor propio `busqueda.py`)
+
+La búsqueda se reescribió como un motor ordenado (antes eran reglas sueltas). Sin librerías externas. Cómo decide:
+
+1. **Raíces de palabras en español:** «lavar», «lavado» y «lava» son la misma palabra; «ceras» = «cera»; «tapiz» = «tapices». «Cera» no es «cerámico», «moto» no es la marca «Motorlife» y «motor» tampoco.
+2. **Relleno ignorado:** «ayuda», «no sé», «poder», «quiero», «recomiéndame», «i want the»… no se buscan ni se «corrigen».
+3. **Puntaje BM25** (el método clásico de los buscadores): una palabra poco común pesa más; un nombre corto que la contiene gana a uno largo; el nombre pesa 3 veces más que la descripción; la palabra exacta vale algo más que una parecida.
+4. **Cobertura:** los productos que cumplen todas las palabras van antes. Lo que solo está en la descripción cubre menos que lo que está en el nombre. La primera palabra (el producto: «cera» en «cera para auto negro») manda sobre las siguientes.
+5. **Sinónimos** (`keywords.json`): ayudan a encontrar, pero valen menos que la palabra escrita.
+6. **Errores de tipeo:** solo si la palabra no existe en el catálogo, con criterio estricto (la primera letra solo puede cambiar por una que suena igual: «sera» → «cera»). Si dos opciones empatan, gana la más usada en tu catálogo.
+
+Velocidad: 1 ms con 690 productos y unos 22 ms con 10.000. Pruebas: `tests/test_busqueda_motor.py` (incluye los casos reales que fallaron, contra `data/pits.db` si existe) y `tests/test_busqueda_rag.py`.
+
+Para mejorar resultados sin tocar código: agrega sinónimos en `keywords.json` (por ejemplo, `"aceite": ["lubricante"]`).
+
+### Búsqueda (ajustes anteriores, ya incluidos en el motor)
 
 El chatbot encuentra productos con una búsqueda propia, sin conexión a servicios externos ni claves.
 Ahora ordena mejor los resultados:

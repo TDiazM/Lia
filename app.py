@@ -1,7 +1,6 @@
 import difflib
 import json
 import os
-import math
 import re
 import secrets
 import sqlite3
@@ -27,6 +26,7 @@ from api_logger import registrar_api
 import db
 import atencion
 import auth
+import busqueda
 import cotizaciones
 import base as _base
 from base import ErrorNegocio
@@ -256,14 +256,12 @@ def _equivalentes(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
 
 
-def expandir_terminos(consulta: str):
-    """Devuelve (términos originales, sinónimos). Los originales pesan más al ordenar."""
-    tokens = re.findall(r"\w+", plegar(consulta))
-    originales = [t for t in tokens if len(t) >= 2 and t not in PALABRAS_VACIAS and t not in NO_PRODUCTO]
-    if not originales:
-        originales = [t for t in tokens if t and t not in NO_PRODUCTO]
-    originales = list(dict.fromkeys(originales))
+_RELLENO = busqueda.RELLENO | PALABRAS_VACIAS | NO_PRODUCTO
 
+
+def expandir_terminos(consulta: str):
+    """Devuelve (palabras de la búsqueda sin relleno, sinónimos de esas palabras)."""
+    originales = busqueda.terminos_de(plegar(consulta), _RELLENO)
     sinonimos = []
     for grupo in grupos_sinonimos:
         if any(_equivalentes(t, g) for t in originales for g in grupo):
@@ -271,130 +269,27 @@ def expandir_terminos(consulta: str):
     return originales, sinonimos
 
 
-def _puntaje_termino(termino: str, texto: str, peso_nombre: float, peso_detalle: float) -> float:
-    """Puntaje de un término contra un texto; coincide al inicio de palabra, no a mitad."""
-    # Palabras cortas («moto», «cera») solo coinciden completas o en plural: así «moto» no encuentra la marca «Motorlife»
-    # ni «cera» encuentra «cerámico». Las largas siguen coincidiendo por el inicio de la palabra.
-    patron = re.escape(termino) + (r"(?:e?s)?(?!\w)" if len(termino) <= 4 else "")
-    if not re.search(r"(?<!\w)" + patron, texto):
-        return 0.0
-    exacta = re.search(r"(?<!\w)" + re.escape(termino) + r"(?!\w)", texto) is not None
-    return peso_nombre * (2.0 if exacta else 1.0) if peso_nombre else peso_detalle
-
-
-_vocab_cache = {}
-
-
-def _vocabulario(catalogo) -> list:
-    """Palabras que aparecen en el catálogo (y en los grupos de sinónimos); sirve para corregir errores de tipeo."""
-    clave = (id(catalogo), len(catalogo))
-    if _vocab_cache.get("clave") != clave:
-        palabras, frec = set(), {}
-        for prod in catalogo:
-            for w in set(re.findall(r"\w+", prod["nombre_n"])):
-                if len(w) >= 4 and w not in NO_PRODUCTO:
-                    palabras.add(w)
-                    frec[w] = frec.get(w, 0) + 1
-        for grupo in grupos_sinonimos:
-            palabras.update(w for w in grupo if len(w) >= 4)
-        _vocab_cache["clave"], _vocab_cache["palabras"], _vocab_cache["frec"] = clave, sorted(palabras), frec
-    return _vocab_cache["palabras"]
-
-
-_SUENAN_IGUAL = ({"s", "c", "z"}, {"b", "v"}, {"k", "c", "q"}, {"g", "j"}, {"y", "l"}, {"h", "j"})
-
-
-def _inicio_parecido(a: str, b: str) -> bool:
-    """Un tipeo puede cambiar la primera letra solo por otra que suena igual («sera» -> «cera»); «want» no pasa a «anti»."""
-    return a == b or any(a in g and b in g for g in _SUENAN_IGUAL)
-
-
-def corregir_terminos(originales: list, catalogo) -> dict:
-    """Para cada palabra que no existe en el catálogo, busca la más parecida («aseite» -> «aceite»). Devuelve {escrita: corregida}."""
-    vocab, vocab_set, fix = _vocabulario(catalogo), None, {}
-    vocab_set = set(vocab)
-    for t in originales:
-        if len(t) < 4 or t.isdigit() or t in vocab_set or any(_equivalentes(t, v) for v in vocab if v[0] == t[0]):
-            continue
-        cerca = difflib.get_close_matches(t, [v for v in vocab if _inicio_parecido(t[0], v[0])], n=5, cutoff=0.74 if len(t) <= 5 else 0.78)
-        if cerca:
-            # a igual parecido gana la palabra más usada en el catálogo («sera» -> «cera», no «seal»)
-            frec = _vocab_cache.get("frec", {})
-            mejor = difflib.SequenceMatcher(None, t, cerca[0]).ratio()
-            cerca = [max((c for c in cerca if abs(difflib.SequenceMatcher(None, t, c).ratio() - mejor) < 0.005),
-                         key=lambda c: frec.get(c, 0))]                                           # la primera letra solo puede cambiar por una que suena igual
-            fix[t] = cerca[0]
-    return fix
+def _indice(empresa_id: int = 1):
+    return busqueda.indice_de(cargar_catalogo(empresa_id), grupos_sinonimos)
 
 
 def correcciones_de(consulta: str, empresa_id: int = 1) -> dict:
-    originales, _ = expandir_terminos(consulta)
-    return corregir_terminos(originales, cargar_catalogo(empresa_id))
+    """Palabras mal escritas que se entendieron como otra del catálogo: {escrita: corregida}."""
+    return _indice(empresa_id).buscar(expandir_terminos(consulta)[0], _RELLENO)[1]
 
 
 @registrar_api("Catálogo de productos")
-def _sinonimos_de(termino: str) -> set:
-    """Palabras equivalentes a `termino` según los grupos de sinónimos («llantas» ~ «neumaticos»)."""
-    out = set()
-    for grupo in grupos_sinonimos:
-        if any(_equivalentes(termino, g) for g in grupo):
-            out.update(g for g in grupo if g != termino)
-    return out
-
-
-def _coincide(termino: str, prod) -> bool:
-    return _puntaje_termino(termino, prod["nombre_n"], 1.0, 0) > 0 or _puntaje_termino(termino, prod["detalle_n"], 0, 1.0) > 0
-
-
 def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id: int = 1):
-    """Recuperación de productos para el chatbot (la «R» de un sistema RAG): puntaje por palabra, sinónimos y corrección de tipeos,
-    más dos ajustes que ordenan mejor: las palabras poco comunes valen más (IDF) y los productos que cumplen todas
-    las palabras de la búsqueda van antes que los que cumplen solo algunas."""
-    catalogo = cargar_catalogo(empresa_id)
-    originales, sinonimos = expandir_terminos(consulta)
+    """Recuperación de productos para el chatbot (la «R» de un sistema RAG). El detalle del método está en `busqueda.py`."""
+    originales, _ = expandir_terminos(consulta)
     if not originales:
         return []
-
-    corregidas = corregir_terminos(originales, catalogo)      # errores de tipeo: se buscan también con la palabra corregida
-    sinonimos = list(sinonimos) + [c for c in corregidas.values() if c not in sinonimos and c not in originales]
-
-    # Peso por palabra: cuántos productos la contienen. Una palabra rara («carnauba») pesa más que una común («cera»).
-    n = max(len(catalogo), 1)
-    pesos = {}
-    if len(originales) > 1:
-        idf = {}
-        for t in originales:
-            df = sum(1 for prod in catalogo if _coincide(t, prod))
-            idf[t] = math.log(1 + n / (1 + df))
-        media = sum(idf.values()) / len(idf) or 1.0
-        pesos = {t: min(max(v / media, 0.6), 1.8) for t, v in idf.items()}
-    cercanos = {t: _sinonimos_de(t) | ({corregidas[t]} if t in corregidas else set()) for t in originales} if len(originales) > 1 else {}
-
-    puntuados = []
-    for prod in catalogo:
-        score, cubiertas = 0.0, 0.0
-        for t in originales:
-            w = pesos.get(t, 1.0)
-            pt = w * (_puntaje_termino(t, prod["nombre_n"], 3.0, 0) + _puntaje_termino(t, prod["detalle_n"], 0, 1.0))
-            score += pt
-            if pesos:
-                if pt > 0:
-                    cubiertas += 1.0
-                elif any(_coincide(x, prod) for x in cercanos[t]):
-                    cubiertas += 0.7                      # lo cumple con un sinónimo o una corrección
-        for t in sinonimos:
-            score += _puntaje_termino(t, prod["nombre_n"], 2.5 if t in corregidas.values() else 1.0, 0)
-            score += _puntaje_termino(t, prod["detalle_n"], 0, 0.3)
-        if score > 0:
-            if pesos:
-                score *= 0.4 + 0.6 * (cubiertas / len(originales))
-            puntuados.append((score, prod))
-
-    puntuados.sort(key=lambda x: (-x[0], x[1]["id"]))
+    ix = _indice(empresa_id)
+    puntuados, _corr = ix.buscar(originales, _RELLENO)
     return [
         {"id": p["id"], "nombre": p["nombre"], "precio": p["precio"], "stock": p.get("stock"),
          "categoria": p.get("categoria", ""), "marca": p.get("marca", ""), "nombre_n": p["nombre_n"]}
-        for _, p in puntuados[:limite]
+        for _, p in ((sc, ix.catalogo[pos]) for sc, pos in puntuados[:limite])
     ]
 
 
@@ -408,7 +303,7 @@ def _comparable_con(consulta: str):
 
     def comparable(h):
         nombre = plegar(h["nombre"])
-        return sum(1 for t in originales if _puntaje_termino(t, nombre, 1.0, 0) > 0) >= minimo
+        return sum(1 for t in originales if busqueda.coincide_en(t, nombre)) >= minimo
     return comparable
 
 
