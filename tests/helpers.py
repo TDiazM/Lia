@@ -15,6 +15,9 @@ except ImportError:           # sin FastAPI instalado: se usa el sustituto míni
 
 import base  # noqa: E402
 import db  # noqa: E402
+import atencion  # noqa: E402
+
+atencion.SINCRONO = True      # en las pruebas los avisos por correo se procesan en el mismo hilo
 
 
 def _reiniciar_postgres():
@@ -43,6 +46,7 @@ class BaseTest(unittest.TestCase):
         if db.es_postgres():
             _reiniciar_postgres()
         plataforma.iniciar()
+        atencion._LIMITES.clear()
 
     def _parchar_modulos(self):
         """auth.py y plataforma.py guardan su propia ruta a la base: se apuntan a la temporal."""

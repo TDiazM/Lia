@@ -16,12 +16,13 @@ import time
 from types import SimpleNamespace
 
 from fastapi import Body, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 import auth
 import compras
 import base
 import db
+import atencion
 import derivaciones
 import empresas
 import erp
@@ -472,6 +473,30 @@ def registrar(app):
         d = _cuerpo(datos)
         return derivaciones.cambiar_estado(c.emp, c.u, did, d.get("estado"), d.get("nota", ""), c.ip)
 
+    @app.post(P + "/derivaciones/{did}/tomar")
+    @api
+    def deriv_tomar(did: int, request: Request):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        return atencion.tomar(c.emp, c.u, did, c.ip)
+
+    @app.get(P + "/derivaciones/{did}/chat")
+    @api
+    def deriv_chat(did: int, request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return atencion.hilo(c.emp, did, request.query_params.get("desde"))
+
+    @app.post(P + "/derivaciones/{did}/mensaje")
+    @api
+    def deriv_mensaje(did: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        return atencion.responder(c.emp, c.u, did, _cuerpo(datos).get("texto", ""), c.ip)
+
+    @app.post(P + "/derivaciones/{did}/cerrar")
+    @api
+    def deriv_cerrar(did: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        return atencion.cerrar(c.emp, c.u, did, _cuerpo(datos).get("solucion", ""), c.ip)
+
     @app.post(P + "/derivaciones/{did}/asignar")
     @api
     def deriv_asignar(did: int, request: Request, datos: dict = Body(...)):
@@ -764,6 +789,17 @@ def registrar(app):
             raise HTTPException(status_code=404, detail="Empresa no encontrada.")
         cfg = empresas.obtener_config(eid)
         return {"titulo": cfg.get("asistente_nombre", ""), "bienvenida": cfg.get("asistente_bienvenida", ""), "color": cfg.get("asistente_color", "")}
+
+    @app.get("/api/chat/mensajes")
+    @api
+    def chat_mensajes(request: Request):
+        """El widget pregunta por mensajes nuevos de la persona que lo atiende. Solo responde por la sesión que lo pide."""
+        q = request.query_params
+        eid = empresas.id_por_codigo(q.get("empresa", "pits"))
+        if eid is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        r = atencion.mensajes_para_cliente(eid, q.get("session_id", ""), q.get("desde"), _ip(request))
+        return JSONResponse(r, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/derivaciones")
     @api

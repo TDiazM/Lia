@@ -272,7 +272,7 @@ class TestDerivaciones(PlataformaBase):
         derivaciones.cambiar_estado(1, self.atiende, d["id"], "contactada")
         x = derivaciones.cambiar_estado(1, self.atiende, d["id"], "cerrada", "Resuelto")
         self.assertIsNotNone(x["cerrada_en"])
-        self.assertEqual([h["estado"] for h in x["historial_estados"]], ["pendiente", "en_atencion", "contactada", "cerrada"])
+        self.assertEqual([h["estado"] for h in x["historial_estados"] if not h["nota"].startswith("Correo")], ["pendiente", "en_atencion", "contactada", "cerrada"])
         d2 = derivaciones.crear(1, "totem", "t1", "producto_no_encontrado")
         self.assertEqual([t["usuario"] for t in derivaciones.asignables(1)], ["alicia", "dueno"])   # el vendedor no atiende solicitudes
         derivaciones.asignar(1, self.dueno, d2["id"], self.atiende["id"])

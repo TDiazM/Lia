@@ -219,3 +219,29 @@ El archivo anterior no se modifica. Después de comprobar que todo funciona pued
 ```bash
 pg_dump -U lia -h localhost lia > respaldo_$(date +%F).sql
 ```
+
+## Atención en vivo (hablar con una persona en el mismo chat)
+
+1. El cliente pide una persona en el chatbot web: el chat le pide su nombre (obligatorio) y, si quiere, teléfono o correo.
+2. Se registra la solicitud y se avisa por correo al administrador de la empresa (usuarios con rol «Administrador de empresa» que tengan correo).
+3. El administrador asigna un trabajador desde **Seguimiento de solicitudes**; el trabajador recibe un correo con el motivo, los datos del cliente y un
+   enlace directo (`/panel#seguimiento/N`, exige iniciar sesión).
+4. Si en **5 minutos** nadie la asigna, se avisa a los trabajadores que pueden atender y **uno solo** puede tomarla («Tomar esta solicitud»).
+5. Mientras una persona atiende, el bot no responde en ese chat. El trabajador escribe desde el panel y el cliente lo ve en el mismo chat
+   («Ahora te atiende …»). Si el cliente dejó teléfono, aparece el botón «Llamar».
+6. El trabajador anota la solución y cierra la solicitud: el bot vuelve a responder.
+
+Configuración (variables de entorno, nunca en el código):
+
+| Variable | Para qué sirve |
+|---|---|
+| `LIA_URL_PUBLICA` | Dirección pública para los enlaces de los correos, por ejemplo `http://54.172.203.247:8000`. Sin ella, el correo indica dónde buscar la solicitud. |
+| `PITS_SMTP_USER`, `PITS_SMTP_PASS`, `PITS_SMTP_HOST`, `PITS_SMTP_PORT` | Correo de salida (los mismos del formulario de contacto). Si el correo falla, la solicitud igual se guarda y el resultado queda anotado en su historial. |
+
+Cada usuario tiene un campo **Correo** (Usuarios → Nuevo / Editar). Sin correo no recibe avisos.
+
+Seguridad: el identificador de sesión del chat se genera con `crypto.getRandomValues` (128 bits); un cliente solo puede leer los mensajes de su propia
+sesión; el trabajador solo ve solicitudes de su empresa y solo responde quien la tiene asignada; los mensajes se muestran siempre como texto; las
+consultas públicas tienen límite de frecuencia (40 por minuto por IP y sesión).
+
+Antes de actualizar una base con datos: `python respaldo.py` (copia de SQLite, o `pg_dump` si existe `DATABASE_URL`) y se guarda en `respaldos/`.

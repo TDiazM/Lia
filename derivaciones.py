@@ -37,6 +37,12 @@ _RE_CORREO = re.compile(r"^[^@\s<>\"',;]+@[^@\s<>\"',;]+\.[^@\s<>\"',;]{2,}$")
 _RE_TELEFONO = re.compile(r"^\+?[\d\s\-()]{6,25}$")
 
 
+# Funciones que se ejecutan cuando se crea una solicitud NUEVA (las registra atencion.py: avisos por correo).
+al_crear = []
+# Funciones que se ejecutan cuando una solicitud queda asignada a un trabajador: (empresa_id, did, trabajador, avisar_por_correo).
+al_asignar = []
+
+
 def _contacto(contacto) -> dict:
     contacto = contacto if isinstance(contacto, dict) else {}
     nombre = base.una_linea(contacto.get("nombre"), "Nombre", 100)
@@ -47,6 +53,14 @@ def _contacto(contacto) -> dict:
     if correo and not _RE_CORREO.match(correo):
         raise ErrorNegocio("El correo no es válido.")
     return {"nombre": nombre, "telefono": telefono, "correo": correo}
+
+
+def _avisar_asignacion(empresa_id: int, did: int, destino: dict, avisar: bool):
+    for f in al_asignar:
+        try:
+            f(empresa_id, did, destino, avisar)
+        except Exception as e:  # noqa: BLE001
+            print(f"[derivaciones] aviso de asignación falló: {type(e).__name__}")
 
 
 def asegurar_conversacion(c, empresa_id: int, canal: str, sesion: str) -> int:
@@ -104,7 +118,13 @@ def crear(empresa_id: int, canal: str, sesion: str, motivo: str, detalle: str = 
         c.execute("INSERT INTO derivacion_hist (derivacion_id, estado, usuario, nota, creado) VALUES (?,?,?,?,?)",
                   (did, "pendiente", "sistema", "Solicitud creada", ahora))
         auditar(c, empresa_id, None, "derivacion.crear", "derivacion", did, {"canal": canal, "motivo": motivo}, ip)
-        return _detalle_basico(c, did)
+        nueva = _detalle_basico(c, did)
+    for aviso in al_crear:
+        try:
+            aviso(nueva)
+        except Exception as e:  # noqa: BLE001 - un fallo en los avisos nunca impide guardar la solicitud
+            print(f"[derivaciones] aviso falló: {type(e).__name__}")
+    return nueva
 
 
 def _detalle_basico(c, did: int) -> dict:
@@ -194,6 +214,8 @@ def cambiar_estado(empresa_id: int, usuario: dict, did: int, estado: str, nota: 
         c.execute("INSERT INTO derivacion_hist (derivacion_id, estado, usuario_id, usuario, nota, creado) VALUES (?,?,?,?,?,?)",
                   (did, estado, usuario.get("id"), usuario.get("usuario", ""), nota, ahora))
         auditar(c, empresa_id, usuario, "derivacion.estado", "derivacion", did, {"antes": d["estado"], "despues": estado, "nota": nota}, ip)
+    if d["asignado_id"] is None and asignado_id is not None and estado == "en_atencion":
+        _avisar_asignacion(empresa_id, did, {"id": asignado_id, "usuario": asignado_nombre}, False)
     return detalle(empresa_id, did)
 
 
@@ -232,6 +254,8 @@ def asignar(empresa_id: int, usuario: dict, did: int, trabajador_id, nota: str =
                   (did, nuevo_estado, usuario.get("id"), usuario.get("usuario", ""),
                    (f"Asignada a {destino['usuario']}" if destino else "Asignación quitada") + (f". {nota}" if nota else ""), ahora))
         auditar(c, empresa_id, usuario, "derivacion.asignar", "derivacion", did, {"a": destino["usuario"] if destino else None}, ip)
+    if destino and destino["id"] != d["asignado_id"]:
+        _avisar_asignacion(empresa_id, did, destino, destino["id"] != usuario.get("id"))
     return detalle(empresa_id, did)
 
 

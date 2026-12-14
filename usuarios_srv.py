@@ -9,6 +9,7 @@ Reglas:
     que se muestra UNA sola vez y el usuario debe cambiarla al entrar. Las sesiones abiertas se cierran.
 """
 import json
+import re
 import secrets
 
 import auth
@@ -20,6 +21,15 @@ from base import ErrorNegocio, ahora_iso, auditar, entero, filas_a_dicts, lectur
 # El administrador general solo gestiona administradores de Lia y la cuenta de administrador de cada empresa.
 # Los trabajadores (vendedores, atención) los administra cada empresa: Lia no los ve.
 ROLES_DEL_ADMIN = ("admin", "cliente")
+_RE_CORREO = re.compile(r"^[^@\s<>\"',;]+@[^@\s<>\"',;]+\.[^@\s<>\"',;]{2,}$")
+
+
+def _correo(valor) -> str:
+    """Correo opcional: vacío se acepta; si viene, debe ser válido (sirve para avisos de solicitudes de atención)."""
+    v = base.una_linea(valor, "Correo", 150)
+    if v and not _RE_CORREO.match(v):
+        raise ErrorNegocio("El correo no es válido.")
+    return v
 
 
 def _es_admin(actor: dict) -> bool:
@@ -28,7 +38,7 @@ def _es_admin(actor: dict) -> bool:
 
 def _publico(f, empresas: dict = None) -> dict:
     return {
-        "id": f["id"], "usuario": f["usuario"], "nombre": f["nombre"], "rol": f["rol"], "rol_etiqueta": permisos.ROLES.get(f["rol"], f["rol"]),
+        "id": f["id"], "usuario": f["usuario"], "nombre": f["nombre"], "correo": (f["correo"] if "correo" in f.keys() else "") or "", "rol": f["rol"], "rol_etiqueta": permisos.ROLES.get(f["rol"], f["rol"]),
         "empresa_id": f["empresa_id"], "empresa": (empresas or {}).get(f["empresa_id"], ""), "activo": bool(f["activo"]),
         "creado": f["creado"], "ultimo_acceso": f["ultimo_acceso"], "debe_cambiar_clave": bool(f["debe_cambiar_clave"]),
         "permisos_extra": base.lista_json(f["permisos_extra"]), "permisos_quitar": base.lista_json(f["permisos_quitar"]),
@@ -98,6 +108,7 @@ def crear(actor: dict, datos: dict, ip: str = "") -> dict:
     except ValueError as e:
         raise ErrorNegocio(str(e))
     nombre = base.una_linea(datos.get("nombre"), "Nombre", 100)
+    correo = _correo(datos.get("correo"))
     clave = secrets.token_urlsafe(10)
     sal, h = auth.preparar_clave(clave)
     with transaccion() as c:
@@ -115,8 +126,8 @@ def crear(actor: dict, datos: dict, ip: str = "") -> dict:
         if c.execute("SELECT 1 FROM usuarios WHERE usuario=?", (usuario,)).fetchone():
             raise ErrorNegocio("Ese ID de trabajador ya existe en esta empresa.", 409)
         uid = c.execute(
-            "INSERT INTO usuarios (usuario, rol, sal, clave_hash, activo, creado, empresa_id, nombre, debe_cambiar_clave) VALUES (?,?,?,?,1,?,?,?,1)",
-            (usuario, rol, sal, h, ahora_iso(), eid, nombre)).lastrowid
+            "INSERT INTO usuarios (usuario, rol, sal, clave_hash, activo, creado, empresa_id, nombre, correo, debe_cambiar_clave) VALUES (?,?,?,?,1,?,?,?,?,1)",
+            (usuario, rol, sal, h, ahora_iso(), eid, nombre, correo)).lastrowid
         auditar(c, eid, actor, "usuario.crear", "usuario", uid, {"usuario": usuario, "rol": rol}, ip)
         fila = c.execute("SELECT * FROM usuarios WHERE id=?", (uid,)).fetchone()
     return {"usuario": _publico(fila), "clave_temporal": clave}
@@ -128,6 +139,8 @@ def editar(actor: dict, uid: int, datos: dict, ip: str = "") -> dict:
         cambios = {}
         if "nombre" in datos:
             cambios["nombre"] = base.una_linea(datos["nombre"], "Nombre", 100)
+        if "correo" in datos:
+            cambios["correo"] = _correo(datos["correo"])
         if "rol" in datos and datos["rol"] != f["rol"]:
             _validar_rol_asignable(actor, datos["rol"])
             if f["id"] == actor.get("id"):

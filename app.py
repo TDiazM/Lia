@@ -23,6 +23,8 @@ from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer,
 
 from api_logger import registrar_api
 import db
+import atencion
+from base import ErrorNegocio
 import derivaciones
 import empresas
 import erp
@@ -119,6 +121,13 @@ def _registrar(funcion, *args):
 
 
 _registrar(plataforma.iniciar)
+
+_al_iniciar = getattr(app, "on_event", None)      # el sustituto de pruebas no tiene on_event
+if _al_iniciar:
+    @app.on_event("startup")
+    def _iniciar_vigilante():
+        """Cada 30 s revisa las solicitudes que nadie ha tomado en 5 minutos y avisa a los trabajadores."""
+        atencion.iniciar_vigilante()
 
 
 def obtener_sesion(session_id: str, empresa_id: int = 1):
@@ -422,6 +431,14 @@ MENSAJE_FUERA_DE_TEMA = (
     "¿Quieres que una persona del equipo te ayude con tu consulta? Responde 'sí' o 'no', "
     "o escribe directamente tu nombre y un teléfono o correo para que te contacten."
 )
+MENSAJE_PEDIR_NOMBRE = (
+    "Claro, aviso al equipo para que una persona te atienda aquí mismo. 🙋\n"
+    "¿Cómo te llamas? Si quieres, agrega también un teléfono o correo por si no alcanzamos a responderte por este chat."
+)
+MENSAJE_PERSONA_REGISTRADA = (
+    "📨 Gracias, {nombre}. Avisé al equipo y quedó pendiente de revisión: si alguien te atiende, lo verás en este mismo chat. "
+    "No puedo asegurar cuándo responderán. Mientras tanto puedo seguir ayudándote con productos."
+)
 MENSAJE_DERIVADA = (
     "📨 Registré tu solicitud para que una persona del equipo la revise. Quedó pendiente de revisión.\n"
     "Si quieres, escribe tu nombre y un teléfono o correo para que puedan contactarte. "
@@ -443,7 +460,23 @@ def _derivar(session_id: str, empresa_id: int, motivo: str, detalle: str, sesion
     sesion["esperando_contacto"] = not (contacto and any(contacto.values()))
     if r.get("ya_existia") and not contacto:
         return "Tu solicitud ya está registrada y pendiente de revisión por el equipo. Si quieres, escribe tu nombre y un teléfono o correo."
+    if contacto and contacto.get("nombre") and motivo == "usuario_solicita_persona":
+        return MENSAJE_PERSONA_REGISTRADA.format(nombre=contacto["nombre"].split()[0])
     return MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará."
+
+
+def _datos_para_persona(texto: str):
+    """Nombre (obligatorio) y, si los escribió, teléfono o correo. None si no se entiende un nombre."""
+    c = _contacto_desde_texto(texto)
+    if c:
+        nombre, tel, correo = c["nombre"], c["telefono"], c["correo"]
+    else:
+        nombre, tel, correo = texto, "", ""
+        nombre = re.sub(r"\b(mi nombre es|me llamo|soy)\b", " ", nombre, flags=re.I)
+        nombre = " ".join(re.sub(r"[^\w\sáéíóúñÁÉÍÓÚÑ'-]", " ", nombre).split())
+    if len(nombre) < 2 or len(nombre.split()) > 6 or any(ch.isdigit() for ch in nombre):
+        return None
+    return {"nombre": nombre[:100], "telefono": tel, "correo": correo}
 
 
 def _contacto_desde_texto(texto: str):
@@ -517,6 +550,21 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
     hist.append(texto[:200])
     del hist[:-20]
 
+    # Nombre (obligatorio) de quien pidió hablar con una persona
+    intento = sesion.pop("esperando_nombre", 0)
+    if intento:
+        if texto_n in _NO or texto_n in {"cancelar", "cancela", "nada"}:
+            return "Está bien. Puedes seguir buscando productos cuando quieras.", None
+        if pide_persona(texto_n):               # repitió el pedido en vez de dar su nombre
+            sesion["esperando_nombre"] = intento
+            return MENSAJE_PEDIR_NOMBRE, None
+        contacto = _datos_para_persona(texto)
+        if contacto:
+            return _derivar(session_id, empresa_id, "usuario_solicita_persona", "", sesion, contacto), None
+        if intento < 2:
+            sesion["esperando_nombre"] = intento + 1
+            return "Necesito tu nombre para avisar al equipo. ¿Cómo te llamas? (o escribe 'cancelar')", None
+        return "No pude entender tu nombre. Escribe 'hablar con una persona' cuando quieras intentarlo de nuevo.", None
     # Datos de contacto después de haber pedido una persona
     if sesion.pop("esperando_contacto", False):
         contacto = _contacto_desde_texto(texto)
@@ -536,7 +584,10 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
             return "Está bien. Puedes buscar otro producto cuando quieras.", None
 
     if pide_persona(texto_n):
-        return _derivar(session_id, empresa_id, "usuario_solicita_persona", "", sesion), None
+        if atencion.abierta(empresa_id, session_id):          # ya tiene una solicitud abierta: no se pide el nombre otra vez
+            return _derivar(session_id, empresa_id, "usuario_solicita_persona", "", sesion), None
+        sesion["esperando_nombre"] = 1
+        return MENSAJE_PEDIR_NOMBRE, None
 
     if texto_n in SALUDOS:
         return AYUDA, None
@@ -633,12 +684,39 @@ def chat_web(data: ChatEntrada):
     ficha = empresas.obtener(emp)
     if not ficha or "chatbot" not in ficha["modulos"]:
         raise HTTPException(status_code=403, detail="El asistente no está habilitado para esta empresa.")
+    sid = data.session_id
+    # Atención en vivo: si una persona atiende esta sesión, el bot no responde; el mensaje va al trabajador.
+    abierta_ = None
+    try:
+        abierta_ = atencion.abierta(emp, sid) if atencion.es_sesion_viva(sid) else None
+    except Exception as e:  # noqa: BLE001 - si falla la consulta, el bot sigue funcionando
+        print(f"[atencion] {type(e).__name__}")
+    if abierta_:
+        contacto = None
+        if abierta_["contacto_pedido_en"] and not abierta_["contacto_telefono"] and not abierta_["contacto_correo"]:
+            contacto = _contacto_desde_texto(mensaje)
+            if contacto:
+                derivaciones.crear(emp, "web", sid, "usuario_solicita_persona", "", contacto)
+        if abierta_["estado"] == "en_atencion":
+            try:
+                atencion.mensaje_cliente(emp, sid, mensaje)
+            except ErrorNegocio as e:
+                raise HTTPException(status_code=e.status, detail=e.mensaje)
+            return {"respuesta": "✅ Anoté tu contacto en la solicitud." if contacto else "", "silencio": not contacto, "pdf": None, "productos": [],
+                    "sugerencias": [], "atencion": atencion.estado_publico(emp, sid)}
+        if contacto:
+            return {"respuesta": "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará.", "pdf": None, "productos": [],
+                    "sugerencias": [], "atencion": atencion.estado_publico(emp, sid)}
     with lock:
-        respuesta, archivo = procesar_mensaje(data.session_id, mensaje, emp)
-    _registrar(plataforma.registrar_intercambio, "web", data.session_id, mensaje, respuesta, emp)
-    extra = obtener_sesion(data.session_id, emp).pop("_tarjetas", None) or {}
+        respuesta, archivo = procesar_mensaje(sid, mensaje, emp)
+    _registrar(plataforma.registrar_intercambio, "web", sid, mensaje, respuesta, emp)
+    extra = obtener_sesion(sid, emp).pop("_tarjetas", None) or {}
+    try:
+        estado_atencion = atencion.estado_publico(emp, sid)
+    except Exception:  # noqa: BLE001
+        estado_atencion = {"abierta": False, "estado": "", "atiende": ""}
     return {"respuesta": respuesta, "pdf": f"/api/pdf/{archivo}" if archivo else None,
-            "productos": extra.get("productos", []), "sugerencias": extra.get("sugerencias", [])}
+            "productos": extra.get("productos", []), "sugerencias": extra.get("sugerencias", []), "atencion": estado_atencion}
 
 
 # ---------------------------------------------------------------- carrito compartido (chat + tienda en línea)
@@ -923,8 +1001,3 @@ def crear_ticket(data: TicketEntrada):
 # Archivos del tótem y del panel de bodega (HTML/CSS/JS estáticos): /totem/totem.html y /totem/bodega.html
 if os.path.isdir(TOTEM_DIR):
     app.mount("/totem", StaticFiles(directory=TOTEM_DIR), name="totem")
-
-# Fotos de productos de la tienda en línea: /img/productos/<archivo> (ver tienda.IMG_DIR)
-IMG_DIR = os.path.join(BASE_DIR, "img")
-if os.path.isdir(IMG_DIR):
-    app.mount("/img", StaticFiles(directory=IMG_DIR), name="img")

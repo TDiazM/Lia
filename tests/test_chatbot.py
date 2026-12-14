@@ -103,24 +103,41 @@ class TestChatbot(BaseTest):
 
     def test_pedir_persona_crea_solicitud_sin_prometer_disponibilidad(self):
         r = self.chat("quiero hablar con una persona")
+        self.assertIn("¿Cómo te llamas?", r)                       # primero pide el nombre
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+        r = self.chat("Juan Perez")
         self.assertIn("pendiente de revisión", r)
-        self.assertNotIn("no puedo asegurar", r.lower())
-        self.assertNotIn("no puedo confirmar", r.lower())
+        self.assertIn("No puedo asegurar cuándo", r)               # no promete atención inmediata
         lista = derivaciones.listar(1, {})["items"]
         self.assertEqual(len(lista), 1)
         self.assertEqual(lista[0]["canal"], "web")
         self.assertEqual(lista[0]["motivo"], "usuario_solicita_persona")
         self.assertEqual(lista[0]["estado"], "pendiente")
+        self.assertEqual(lista[0]["contacto_nombre"], "Juan Perez")
+
+    def test_el_nombre_es_obligatorio_y_se_puede_cancelar(self):
+        self.chat("quiero hablar con una persona")
+        self.assertIn("Necesito tu nombre", self.chat("12345"))
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+        self.chat("quiero hablar con una persona", sesion="s2")
+        self.assertIn("Está bien", self.chat("cancelar", sesion="s2"))
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
+
+    def test_repetir_el_pedido_no_se_toma_como_nombre(self):
+        self.chat("necesito un asesor")
+        self.assertIn("¿Cómo te llamas?", self.chat("hablar con un humano"))
+        self.assertEqual(derivaciones.listar(1, {})["items"], [])
 
     def test_pedirlo_dos_veces_no_duplica(self):
         self.chat("necesito un asesor")
+        self.chat("Ana")
         self.chat("hablar con un humano")
         self.assertEqual(len(derivaciones.listar(1, {})["items"]), 1)
 
     def test_contacto_se_agrega_a_la_solicitud(self):
         self.chat("quiero hablar con un ejecutivo")
         r = self.chat("Juan Perez juan@correo.cl +56 9 1234 5678")
-        self.assertIn("agregué tus datos", r)
+        self.assertIn("Gracias, Juan", r)
         d = derivaciones.listar(1, {})["items"][0]
         self.assertEqual(d["contacto_correo"], "juan@correo.cl")
         self.assertEqual(d["contacto_nombre"], "Juan Perez")
@@ -150,6 +167,7 @@ class TestChatbot(BaseTest):
         self.chat("cera")
         plataforma.registrar_intercambio("web", "s1", "cera", "respuesta", 1)
         self.chat("quiero hablar con una persona")
+        self.chat("Ana")
         did = derivaciones.listar(1, {})["items"][0]["id"]
         det = derivaciones.detalle(1, did)
         self.assertTrue(len(det["historial_conversacion"]) >= 2)
@@ -163,6 +181,7 @@ class TestChatbot(BaseTest):
         self.assertNotIn("Llanta Especial", self.chat("llanta", emp=1, sesion="s9"))
         self.assertNotIn("Cera Premium", self.chat("cera", emp=eid, sesion="s8"))
         self.chat("quiero hablar con una persona", sesion="s7", emp=eid)
+        self.chat("Ana", sesion="s7", emp=eid)
         self.assertEqual(len(derivaciones.listar(eid, {})["items"]), 1)
         self.assertEqual(len(derivaciones.listar(1, {})["items"]), 0)
 

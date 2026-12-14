@@ -1,0 +1,432 @@
+"""
+Atención en vivo: un trabajador atiende al cliente en el mismo chat del chatbot web.
+
+Flujo:
+  1. El cliente pide una persona (deja su nombre y, si quiere, teléfono o correo) -> se crea la solicitud (derivaciones.py).
+  2. Se avisa por correo al administrador de la empresa, que asigna un trabajador (o un trabajador la toma).
+  3. El trabajador asignado recibe un correo con los datos del cliente y un enlace directo (exige iniciar sesión).
+  4. Si en 5 minutos nadie la asigna, se avisa a los trabajadores que pueden atender y UNO solo la toma.
+  5. Mientras la atiende una persona, el bot no responde. El trabajador escribe desde el panel y el cliente lo ve en el chat.
+  6. El trabajador anota la solución y cierra: el bot vuelve a responder.
+
+Reglas de seguridad:
+  - El cliente solo accede a los mensajes de SU sesión (identificador aleatorio de 128 bits generado en el navegador).
+  - El trabajador solo ve solicitudes de su empresa y solo responde quien tiene asignada la solicitud.
+  - Todo texto se guarda tal cual y se muestra como texto, nunca como HTML.
+  - Los correos nunca impiden guardar la solicitud: si fallan, queda anotado en el historial.
+"""
+import os
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+
+import base
+import derivaciones
+from base import ErrorNegocio, ahora_iso, auditar, entero, fila_a_dict, filas_a_dicts, lectura, transaccion
+import plataforma
+
+ESCALAR_MIN = 5              # minutos sin asignar antes de avisar a los trabajadores
+VENTANA_ESCALADA_MIN = 60    # no se avisan solicitudes más antiguas que esto (evita avisos masivos tras una actualización)
+SIN_RESPUESTA_MIN = 5        # minutos sin respuesta humana antes de pedir teléfono o correo
+MAX_TEXTO = 500
+SINCRONO = False             # las pruebas lo activan: los correos se envían en el mismo hilo
+_SESION_VIVA = re.compile(r"^w[0-9a-f]{32}$")     # solo el widget web genera identificadores de este formato
+
+_LIMITES = {}
+_LIMITES_LOCK = threading.Lock()
+
+
+# ---------------------------------------------------------------- utilidades
+def limitar(clave: str, maximo: int, ventana: int = 60):
+    """Límite simple de frecuencia: más de `maximo` peticiones en `ventana` segundos -> error 429."""
+    ahora = time.time()
+    with _LIMITES_LOCK:
+        recientes = [t for t in _LIMITES.get(clave, []) if ahora - t < ventana]
+        if len(recientes) >= maximo:
+            _LIMITES[clave] = recientes
+            raise ErrorNegocio("Demasiadas peticiones. Espera un momento.", 429)
+        recientes.append(ahora)
+        _LIMITES[clave] = recientes
+        if len(_LIMITES) > 10000:
+            for k in [k for k, v in _LIMITES.items() if not v or ahora - v[-1] > ventana]:
+                _LIMITES.pop(k, None)
+
+
+def es_sesion_viva(sesion: str) -> bool:
+    return bool(_SESION_VIVA.match(sesion or ""))
+
+
+def url_publica() -> str:
+    return os.environ.get("LIA_URL_PUBLICA", "").strip().rstrip("/")
+
+
+def enlace(did: int) -> str:
+    u = url_publica()
+    return f"{u}/panel#seguimiento/{did}" if u else ""
+
+
+def _hace_minutos(iso: str, minutos: int) -> bool:
+    try:
+        return base.ahora() - datetime.fromisoformat(iso) >= timedelta(minutes=minutos)
+    except (TypeError, ValueError):
+        return False
+
+
+def en_segundo_plano(funcion, *args):
+    if SINCRONO:
+        funcion(*args)
+        return
+    threading.Thread(target=_seguro, args=(funcion, args), daemon=True).start()
+
+
+def _seguro(funcion, args):
+    try:
+        funcion(*args)
+    except Exception as e:  # noqa: BLE001 - un aviso fallido nunca debe afectar al cliente
+        print(f"[atencion] aviso falló: {type(e).__name__}")
+
+
+def _nombre_visible(c, usuario_id, respaldo: str = "") -> str:
+    f = c.execute("SELECT nombre, usuario FROM usuarios WHERE id=?", (usuario_id,)).fetchone() if usuario_id else None
+    if f:
+        return (f["nombre"] or "").strip() or f["usuario"]
+    return respaldo
+
+
+# ---------------------------------------------------------------- correos
+_RESULTADO = {"enviado": "enviado", "no_configurado": "no enviado (el servidor no tiene correo configurado)",
+              "sin_destino": "no enviado (nadie tiene correo cargado)"}
+
+
+def _nota(did: int, nota: str):
+    with transaccion() as c:
+        f = c.execute("SELECT estado FROM derivaciones WHERE id=?", (did,)).fetchone()
+        if f:
+            c.execute("INSERT INTO derivacion_hist (derivacion_id, estado, usuario, nota, creado) VALUES (?,?,?,?,?)",
+                      (did, f["estado"], "sistema", nota[:300], ahora_iso()))
+
+
+def _enviar(did: int, destinos: list, asunto: str, texto: str, quien: str):
+    resultado = plataforma.enviar_correo(destinos, asunto, texto)
+    legible = _RESULTADO.get(resultado) or ("falló el envío (" + resultado.replace("error: ", "") + ")")
+    try:
+        _nota(did, f"Correo a {quien}: {legible}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[atencion] no se pudo anotar el correo: {type(e).__name__}")
+    return resultado
+
+
+def _datos_cliente(d: dict) -> str:
+    lineas = [f"Motivo: {d.get('motivo_etiqueta') or d.get('motivo')}"]
+    if d.get("detalle"):
+        lineas.append(f"Detalle: {d['detalle']}")
+    lineas.append(f"Cliente: {d.get('contacto_nombre') or '(sin nombre)'}")
+    lineas.append(f"Teléfono: {d.get('contacto_telefono') or '(no dejó)'}")
+    lineas.append(f"Correo: {d.get('contacto_correo') or '(no dejó)'}")
+    return "\n".join(lineas)
+
+
+def _pie(did: int) -> str:
+    e = enlace(did)
+    return (f"\nAbre la solicitud aquí (te pedirá iniciar sesión):\n{e}\n" if e
+            else f"\nEntra al panel de gestión, sección «Seguimiento de solicitudes», solicitud N° {did}.\n")
+
+
+def _correos(empresa_id: int, solo_atencion: bool = False) -> list:
+    """Correos de los usuarios activos de la empresa: administradores (rol cliente) o quienes pueden atender solicitudes."""
+    with lectura() as c:
+        filas = c.execute("SELECT id, rol, correo FROM usuarios WHERE empresa_id=? AND activo=1 AND correo!=''", (empresa_id,)).fetchall()
+    if solo_atencion:
+        ok = {t["id"] for t in derivaciones.asignables(empresa_id)}
+        return [f["correo"] for f in filas if f["id"] in ok]
+    return [f["correo"] for f in filas if f["rol"] == "cliente"]
+
+
+def avisar_nueva(d: dict):
+    """Solicitud nueva: correo al administrador de la empresa para que asigne un trabajador."""
+    texto = (f"Hay una nueva solicitud de atención (N° {d['id']}) desde el chatbot.\n\n{_datos_cliente(d)}\n\n"
+             "Asigna un trabajador para que la atienda (o espera a que alguien la tome)." + _pie(d["id"]))
+    _enviar(d["id"], _correos(d["empresa_id"]), f"Nueva solicitud de atención N° {d['id']}", texto, "el administrador")
+
+
+def _tras_crear(d: dict):
+    en_segundo_plano(avisar_nueva, d)
+
+
+derivaciones.al_crear.append(_tras_crear)
+
+
+def _avisar_asignado(empresa_id: int, did: int, destino_id: int):
+    d = derivaciones.detalle(empresa_id, did)
+    with lectura() as c:
+        f = c.execute("SELECT correo, nombre, usuario FROM usuarios WHERE id=? AND empresa_id=?", (destino_id, empresa_id)).fetchone()
+    correo = f["correo"] if f else ""
+    texto = (f"Te asignaron la solicitud de atención N° {did}.\n\n{_datos_cliente(d)}\n\n"
+             "El cliente espera en el chat: responde desde el panel. Si dejó teléfono, puedes llamarlo como respaldo." + _pie(did))
+    _enviar(did, [correo] if correo else [], f"Te asignaron la solicitud N° {did}", texto, f["nombre"] or f["usuario"] if f else "el trabajador")
+
+
+def _tras_asignar(empresa_id: int, did: int, destino: dict, avisar: bool = True):
+    """Mensaje 'Ahora te atiende …' en el chat del cliente y correo al trabajador asignado."""
+    if not destino:
+        return
+    with transaccion() as c:
+        d = c.execute("SELECT canal FROM derivaciones WHERE id=? AND empresa_id=?", (did, empresa_id)).fetchone()
+        if d and d["canal"] == "web":
+            nombre = _nombre_visible(c, destino["id"], destino.get("usuario", ""))
+            c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, nombre, texto, creado) VALUES (?,?,?,?,?,?)",
+                      (did, empresa_id, "sistema", "", f"Ahora te atiende {nombre}.", ahora_iso()))
+    if avisar:
+        en_segundo_plano(_avisar_asignado, empresa_id, did, destino["id"])
+
+
+derivaciones.al_asignar.append(_tras_asignar)
+
+
+def _avisar_escalada(empresa_id: int, did: int):
+    d = derivaciones.detalle(empresa_id, did)
+    texto = (f"Nadie ha tomado todavía la solicitud de atención N° {did} (pasaron más de {ESCALAR_MIN} minutos).\n\n{_datos_cliente(d)}\n\n"
+             "Si puedes atenderla, ábrela y pulsa «Tomar esta solicitud». Solo una persona puede quedar asignada: "
+             "si otra la toma antes, verás un aviso." + _pie(did))
+    _enviar(did, _correos(empresa_id, solo_atencion=True), f"Solicitud N° {did} sin atender", texto, "los trabajadores disponibles")
+
+
+def revisar_escaladas() -> int:
+    """Avisa de las solicitudes sin asignar tras ESCALAR_MIN minutos. Cada una se avisa UNA sola vez (marca atómica)."""
+    ahora = base.ahora()
+    limite = (ahora - timedelta(minutes=ESCALAR_MIN)).isoformat(timespec="seconds")
+    piso = (ahora - timedelta(minutes=VENTANA_ESCALADA_MIN)).isoformat(timespec="seconds")
+    with lectura() as c:
+        filas = c.execute("SELECT id, empresa_id FROM derivaciones WHERE estado='pendiente' AND asignado_id IS NULL AND escalada_en IS NULL "
+                          "AND creada <= ? AND creada >= ?", (limite, piso)).fetchall()
+    n = 0
+    for f in filas:
+        with transaccion() as c:
+            marcada = c.execute("UPDATE derivaciones SET escalada_en=? WHERE id=? AND escalada_en IS NULL AND estado='pendiente' AND asignado_id IS NULL",
+                                (ahora_iso(), f["id"])).rowcount
+        if marcada:
+            n += 1
+            en_segundo_plano(_avisar_escalada, f["empresa_id"], f["id"])
+    return n
+
+
+_vigilante = None
+
+
+def iniciar_vigilante(intervalo: int = 30):
+    """Hilo que cada `intervalo` segundos revisa las solicitudes sin asignar. Seguro con varios procesos (marca atómica)."""
+    global _vigilante
+    if _vigilante is not None and _vigilante.is_alive():
+        return
+
+    def bucle():
+        while True:
+            time.sleep(intervalo)
+            try:
+                revisar_escaladas()
+            except Exception as e:  # noqa: BLE001
+                print(f"[atencion] vigilante: {type(e).__name__}")
+
+    _vigilante = threading.Thread(target=bucle, name="vigilante-atencion", daemon=True)
+    _vigilante.start()
+
+
+# ---------------------------------------------------------------- tomar una solicitud
+def tomar(empresa_id: int, usuario: dict, did: int, ip: str = "") -> dict:
+    """El trabajador toma una solicitud sin asignar. Solo uno puede quedar asignado (actualización condicional)."""
+    uid = usuario.get("id")
+    if not any(t["id"] == uid for t in derivaciones.asignables(empresa_id)):
+        raise ErrorNegocio("Tu usuario no puede atender solicitudes en esta empresa.", 403)
+    with transaccion() as c:
+        d = c.execute("SELECT estado, asignado_id, asignado_nombre FROM derivaciones WHERE id=? AND empresa_id=?", (did, empresa_id)).fetchone()
+        if not d:
+            raise ErrorNegocio("Solicitud no encontrada.", 404)
+        if d["estado"] == "cerrada":
+            raise ErrorNegocio("Esta solicitud ya está cerrada.", 409)
+        ahora = ahora_iso()
+        tomada = c.execute("UPDATE derivaciones SET asignado_id=?, asignado_nombre=?, estado='en_atencion', actualizada=? "
+                           "WHERE id=? AND empresa_id=? AND asignado_id IS NULL AND estado!='cerrada'",
+                           (uid, usuario.get("usuario", ""), ahora, did, empresa_id)).rowcount
+        if not tomada:
+            quien = d["asignado_nombre"] or "otra persona"
+            raise ErrorNegocio(f"{quien} ya tomó esta solicitud.", 409)
+        c.execute("INSERT INTO derivacion_hist (derivacion_id, estado, usuario_id, usuario, nota, creado) VALUES (?,?,?,?,?,?)",
+                  (did, "en_atencion", uid, usuario.get("usuario", ""), "Tomó la solicitud", ahora))
+        auditar(c, empresa_id, usuario, "derivacion.tomar", "derivacion", did, {}, ip)
+    _tras_asignar(empresa_id, did, {"id": uid, "usuario": usuario.get("usuario", "")}, avisar=False)
+    return derivaciones.detalle(empresa_id, did)
+
+
+# ---------------------------------------------------------------- chat: lado del cliente
+def abierta(empresa_id: int, sesion: str):
+    """Solicitud web abierta (pendiente o en atención) de esa sesión, o None."""
+    with lectura() as c:
+        f = c.execute("SELECT * FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? AND estado IN ('pendiente','en_atencion') "
+                      "ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
+    return fila_a_dict(f)
+
+
+def en_vivo(empresa_id: int, sesion: str):
+    """La solicitud que atiende una persona ahora mismo (el bot no responde). Solo para sesiones del widget."""
+    if not es_sesion_viva(sesion):
+        return None
+    d = abierta(empresa_id, sesion)
+    return d if d and d["estado"] == "en_atencion" else None
+
+
+def estado_publico(empresa_id: int, sesion: str) -> dict:
+    """Lo único que el widget necesita saber: si hay solicitud abierta y quién atiende."""
+    if not es_sesion_viva(sesion):
+        return {"abierta": False, "estado": "", "atiende": ""}
+    d = abierta(empresa_id, sesion)
+    if not d:
+        return {"abierta": False, "estado": "", "atiende": ""}
+    atiende = ""
+    if d["estado"] == "en_atencion":
+        with lectura() as c:
+            atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"])
+    return {"abierta": True, "estado": d["estado"], "atiende": atiende}
+
+
+def pidio_contacto(empresa_id: int, sesion: str):
+    """Solicitud abierta a la que ya se le pidió teléfono o correo y todavía no los tiene."""
+    d = abierta(empresa_id, sesion) if es_sesion_viva(sesion) else None
+    if d and d["contacto_pedido_en"] and not d["contacto_telefono"] and not d["contacto_correo"]:
+        return d
+    return None
+
+
+def mensaje_cliente(empresa_id: int, sesion: str, texto: str) -> int:
+    """Guarda un mensaje del cliente en la solicitud abierta de su sesión."""
+    texto = (texto or "").strip()[:MAX_TEXTO]
+    if not texto:
+        raise ErrorNegocio("Escribe un mensaje.")
+    limitar("msg:" + sesion, 15)
+    with transaccion() as c:
+        d = c.execute("SELECT id, contacto_nombre FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? "
+                      "AND estado IN ('pendiente','en_atencion') ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
+        if not d:
+            raise ErrorNegocio("No hay una solicitud abierta.", 404)
+        ahora = ahora_iso()
+        mid = c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, nombre, texto, creado) VALUES (?,?,?,?,?,?)",
+                        (d["id"], empresa_id, "cliente", d["contacto_nombre"], texto, ahora)).lastrowid
+        c.execute("UPDATE derivaciones SET actualizada=? WHERE id=?", (ahora, d["id"]))
+        return mid
+
+
+_TEXTO_PEDIR_CONTACTO = ("Todavía no hemos podido responderte. Si quieres, escribe aquí tu teléfono o correo y el equipo te contactará. "
+                         "No puedo asegurar cuándo recibirás respuesta.")
+
+
+def _sin_respuesta(c, d: dict) -> bool:
+    """¿Hay que pedir teléfono o correo? Solo una vez, y solo si el cliente no dejó ninguno."""
+    if d["contacto_pedido_en"] or d["contacto_telefono"] or d["contacto_correo"]:
+        return False
+    if d["estado"] == "pendiente":
+        return _hace_minutos(d["creada"], SIN_RESPUESTA_MIN)
+    ultimo = c.execute("SELECT MAX(creado) FROM derivacion_chat WHERE derivacion_id=? AND autor='cliente'", (d["id"],)).fetchone()[0]
+    if not ultimo:
+        return False
+    respuesta = c.execute("SELECT MAX(creado) FROM derivacion_chat WHERE derivacion_id=? AND autor='trabajador'", (d["id"],)).fetchone()[0]
+    if respuesta and respuesta >= ultimo:
+        return False
+    return _hace_minutos(ultimo, SIN_RESPUESTA_MIN)
+
+
+def _pedir_contacto(did: int):
+    with transaccion() as c:
+        ya = c.execute("UPDATE derivaciones SET contacto_pedido_en=? WHERE id=? AND contacto_pedido_en IS NULL", (ahora_iso(), did)).rowcount
+        if ya:
+            d = c.execute("SELECT empresa_id FROM derivaciones WHERE id=?", (did,)).fetchone()
+            c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, nombre, texto, creado) VALUES (?,?,?,?,?,?)",
+                      (did, d["empresa_id"], "sistema", "", _TEXTO_PEDIR_CONTACTO, ahora_iso()))
+
+
+def mensajes_para_cliente(empresa_id: int, sesion: str, desde, ip: str = "") -> dict:
+    """Mensajes nuevos de la persona que atiende, solo para la sesión que los pide (la sesión es el secreto)."""
+    if not es_sesion_viva(sesion):
+        raise ErrorNegocio("Sesión no válida.", 404)
+    limitar(f"poll:{ip}:{sesion}", 40)
+    desde = entero(desde or 0, "Desde", 0, 10 ** 12)
+    limite_cierre = (base.ahora() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    with lectura() as c:
+        d = c.execute("SELECT * FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
+        if d is None or (d["estado"] == "cerrada" and (d["cerrada_en"] or "") < limite_cierre):
+            return {"abierta": False, "estado": "", "atiende": "", "mensajes": []}
+        d = fila_a_dict(d)
+        if d["estado"] in ("pendiente", "en_atencion") and _sin_respuesta(c, d):
+            pedir = True
+        else:
+            pedir = False
+    if pedir:
+        _pedir_contacto(d["id"])
+    with lectura() as c:
+        filas = c.execute("SELECT id, autor, nombre, texto, creado FROM derivacion_chat WHERE derivacion_id=? AND id>? AND autor IN ('trabajador','sistema') "
+                          "ORDER BY id LIMIT 100", (d["id"], desde)).fetchall()
+        atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"]) if d["estado"] == "en_atencion" else ""
+    abierta_ = d["estado"] in ("pendiente", "en_atencion")
+    return {"abierta": abierta_, "estado": d["estado"], "atiende": atiende, "mensajes": filas_a_dicts(filas)}
+
+
+# ---------------------------------------------------------------- chat: lado del trabajador
+def _propia(c, empresa_id: int, did: int):
+    d = c.execute("SELECT * FROM derivaciones WHERE id=? AND empresa_id=?", (did, empresa_id)).fetchone()
+    if not d:
+        raise ErrorNegocio("Solicitud no encontrada.", 404)
+    return d
+
+
+def hilo(empresa_id: int, did: int, desde=0) -> dict:
+    desde = entero(desde or 0, "Desde", 0, 10 ** 12)
+    with lectura() as c:
+        d = _propia(c, empresa_id, did)
+        filas = c.execute("SELECT id, autor, nombre, texto, creado FROM derivacion_chat WHERE derivacion_id=? AND id>? ORDER BY id LIMIT 300", (did, desde)).fetchall()
+    return {"estado": d["estado"], "canal": d["canal"], "asignado_id": d["asignado_id"], "asignado_nombre": d["asignado_nombre"],
+            "mensajes": filas_a_dicts(filas)}
+
+
+def _exigir_asignado(d, usuario: dict):
+    if d["estado"] == "cerrada":
+        raise ErrorNegocio("La solicitud ya está cerrada.", 409)
+    if d["asignado_id"] != usuario.get("id"):
+        raise ErrorNegocio("Solo quien tiene asignada la solicitud puede responder. Tómala o pide que te la asignen.", 403)
+
+
+def responder(empresa_id: int, usuario: dict, did: int, texto: str, ip: str = "") -> dict:
+    texto = (texto or "").strip()
+    if not texto:
+        raise ErrorNegocio("Escribe un mensaje.")
+    if len(texto) > 1000:
+        raise ErrorNegocio("El mensaje es demasiado largo (máximo 1000 caracteres).")
+    limitar(f"resp:{usuario.get('id')}", 60)
+    with transaccion() as c:
+        d = _propia(c, empresa_id, did)
+        if d["canal"] != "web":
+            raise ErrorNegocio("Esta solicitud viene del tótem: no tiene chat en vivo.", 409)
+        _exigir_asignado(d, usuario)
+        nombre = _nombre_visible(c, usuario.get("id"), usuario.get("usuario", ""))
+        ahora = ahora_iso()
+        c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, usuario_id, nombre, texto, creado) VALUES (?,?,?,?,?,?,?)",
+                  (did, empresa_id, "trabajador", usuario.get("id"), nombre, texto, ahora))
+        c.execute("UPDATE derivaciones SET actualizada=? WHERE id=?", (ahora, did))
+    return hilo(empresa_id, did, 0)
+
+
+def cerrar(empresa_id: int, usuario: dict, did: int, solucion: str, ip: str = "") -> dict:
+    """El trabajador anota la solución y cierra la solicitud: el bot vuelve a responder en ese chat."""
+    solucion = base.una_linea(solucion, "Solución", 500)
+    if len(solucion) < 3:
+        raise ErrorNegocio("Anota brevemente cómo se resolvió antes de cerrar.")
+    with transaccion() as c:
+        d = _propia(c, empresa_id, did)
+        _exigir_asignado(d, usuario)
+        ahora = ahora_iso()
+        c.execute("UPDATE derivaciones SET estado='cerrada', solucion=?, actualizada=?, cerrada_en=? WHERE id=?", (solucion, ahora, ahora, did))
+        c.execute("INSERT INTO derivacion_hist (derivacion_id, estado, usuario_id, usuario, nota, creado) VALUES (?,?,?,?,?,?)",
+                  (did, "cerrada", usuario.get("id"), usuario.get("usuario", ""), "Solución: " + solucion, ahora))
+        if d["canal"] == "web":
+            c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, nombre, texto, creado) VALUES (?,?,?,?,?,?)",
+                      (did, empresa_id, "sistema", "", "La atención terminó. Si necesitas algo más, escribe aquí: el asistente vuelve a ayudarte.", ahora))
+        auditar(c, empresa_id, usuario, "derivacion.cerrar", "derivacion", did, {"solucion": solucion}, ip)
+    return derivaciones.detalle(empresa_id, did)

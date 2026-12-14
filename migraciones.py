@@ -231,6 +231,18 @@ CREATE TABLE IF NOT EXISTS derivacion_hist (
 );
 CREATE INDEX IF NOT EXISTS idx_deriv_hist ON derivacion_hist(derivacion_id);
 
+CREATE TABLE IF NOT EXISTS derivacion_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    derivacion_id INTEGER NOT NULL REFERENCES derivaciones(id),
+    empresa_id INTEGER NOT NULL,
+    autor TEXT NOT NULL CHECK (autor IN ('cliente','trabajador','sistema')),
+    usuario_id INTEGER,
+    nombre TEXT NOT NULL DEFAULT '',
+    texto TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deriv_chat ON derivacion_chat(derivacion_id, id);
+
 CREATE TABLE IF NOT EXISTS auditoria (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     empresa_id INTEGER,
@@ -386,6 +398,11 @@ def migrar():
             _migrar_usuarios(c)
             for tabla in ("conversaciones", "cotizaciones", "pedidos"):
                 _agregar_columna(c, tabla, "empresa_id", "INTEGER NOT NULL DEFAULT 1")
+            # Atención en vivo: correo de cada usuario y datos de seguimiento de la solicitud
+            _agregar_columna(c, "usuarios", "correo", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "derivaciones", "escalada_en", "TEXT")
+            _agregar_columna(c, "derivaciones", "contacto_pedido_en", "TEXT")
+            _agregar_columna(c, "derivaciones", "solucion", "TEXT NOT NULL DEFAULT ''")
 
             ahora = base.ahora_iso()
             if not c.execute("SELECT 1 FROM empresas LIMIT 1").fetchone():

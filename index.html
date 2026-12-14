@@ -588,7 +588,9 @@
             let id = null;
             try { id = sessionStorage.getItem('pits_session'); } catch (e) {}
             if (!id) {
-                id = 'web_' + Math.random().toString(36).slice(2, 12);
+                const b = new Uint8Array(12);
+                (window.crypto || {getRandomValues: function (a) { for (let i = 0; i < a.length; i++) a[i] = Date.now() % 256; return a; }}).getRandomValues(b);
+                id = 'web_' + Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
                 try { sessionStorage.setItem('pits_session', id); } catch (e) {}
             }
             return id;

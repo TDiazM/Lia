@@ -230,6 +230,34 @@ def _enviar_correo(sol_id: int, d: dict):
         print("[plataforma] no se pudo anotar el estado del correo:", type(e).__name__)
 
 
+def enviar_correo(destinos, asunto: str, texto: str) -> str:
+    """Envía un correo de texto a una o varias personas por SMTP (mismas variables PITS_SMTP_*).
+    Devuelve 'enviado', 'no_configurado', 'sin_destino' o 'error: Tipo'. Nunca lanza errores ni expone la contraseña."""
+    destinos = [d.strip() for d in (destinos or []) if d and d.strip()]
+    if not destinos:
+        return "sin_destino"
+    if not correo_configurado():
+        return "no_configurado"
+    try:
+        usuario = os.environ["PITS_SMTP_USER"].strip()
+        clave = os.environ["PITS_SMTP_PASS"].replace(" ", "").strip()
+        host = os.environ.get("PITS_SMTP_HOST", "").strip() or "smtp.gmail.com"
+        puerto = int(os.environ.get("PITS_SMTP_PORT", "").strip() or 587)
+        with smtplib.SMTP(host, puerto, timeout=20) as smtp:
+            smtp.starttls()
+            smtp.login(usuario, clave)
+            for destino in destinos:            # un correo por persona: nadie ve las direcciones de los demás
+                msg = EmailMessage()
+                msg["Subject"] = _una_linea(asunto, 150)
+                msg["From"] = usuario
+                msg["To"] = destino
+                msg.set_content(texto)
+                smtp.send_message(msg)
+        return "enviado"
+    except Exception as e:      # noqa: BLE001
+        return "error: " + type(e).__name__
+
+
 def _permitir_envio(ip: str) -> bool:
     ahora = time.time()
     with _ENVIOS_LOCK:

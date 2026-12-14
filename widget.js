@@ -34,10 +34,19 @@
   var EMPRESA = /^[a-z0-9_-]{1,40}$/.test(ds.empresa || '') ? ds.empresa : 'pits';
   var BIENVENIDA = '👋 ¡Hola! Dime qué producto buscas (ej: shampoo, cera, microfibra). Luego agrega opciones al carrito (letra o botón +) y pide tu cotización en PDF.';
 
+  // Identificador de sesión: 128 bits aleatorios del navegador (crypto.getRandomValues). Es el "secreto" que permite
+  // leer los mensajes de la atención en vivo, así que nunca se genera con Math.random.
+  function nuevaSesion() {
+    var c = window.crypto || window.msCrypto;
+    if (!c || !c.getRandomValues) return 'w_sin_atencion_en_vivo';   // navegador sin crypto: el chat funciona, pero sin atención en vivo
+    var b = new Uint8Array(16); c.getRandomValues(b);
+    var h = ''; for (var i = 0; i < b.length; i++) h += ('0' + b[i].toString(16)).slice(-2);
+    return 'w' + h;
+  }
   var sessionId = null;
   try { sessionId = sessionStorage.getItem('pits_widget_session'); } catch (e) {}
-  if (!sessionId) {
-    sessionId = 'w_' + Math.random().toString(36).slice(2, 12);
+  if (!sessionId || !/^w[0-9a-f]{32}$/.test(sessionId)) {     // los identificadores antiguos (Math.random) se reemplazan
+    sessionId = nuevaSesion();
     try { sessionStorage.setItem('pits_widget_session', sessionId); } catch (e) {}
   }
 
@@ -57,6 +66,9 @@
     '.m{max-width:88%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere}',
     '.bot{background:#fff;color:#1f2a1e;border:1px solid #ebdcb4;border-top-left-radius:4px;align-self:flex-start}',
     '.user{background:' + COLOR + ';color:#fff;border-top-right-radius:4px;align-self:flex-end}',
+    '.persona{background:#eef6ea;color:#1f2a1e;border:1px solid #b9d3ae;border-top-left-radius:4px;align-self:flex-start}',
+    '.persona b{display:block;font-size:11.5px;color:#3d5a33;margin-bottom:2px}',
+    '.aviso-vivo{align-self:center;background:#fff3d6;color:#6a5316;border:1px solid #ebdcb4;border-radius:12px;padding:6px 10px;font-size:12px;text-align:center}',
     '.fila{display:flex;gap:8px;align-items:flex-start;margin:5px 0}',
     '.mas{flex:none;background:' + ACENTO + ';color:#fff;border:0;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:600;cursor:pointer}',
     '.mas:hover{filter:brightness(.92)}',
@@ -244,6 +256,47 @@
 
   function setEstado(texto) { estado.textContent = texto; }
 
+  // ---- atención en vivo: cuando hay una solicitud abierta se consultan mensajes nuevos cada 3 segundos
+  var sondeo = null, ultimoId = 0, atiende = '', sondeando = false;
+  var CLAVE_VIVO = 'pits_vivo';
+  function burbujaPersona(nombre, texto) {
+    var m = el('div', 'm persona');
+    m.appendChild(el('b', null, nombre || 'Equipo'));
+    m.appendChild(document.createTextNode(String(texto)));          // texto plano: nunca HTML
+    msgs.appendChild(m);
+    bajar();
+  }
+  function detenerSondeo() {
+    if (sondeo) { clearInterval(sondeo); sondeo = null; }
+    atiende = '';
+    try { sessionStorage.removeItem(CLAVE_VIVO); } catch (e) {}
+  }
+  function sondear() {
+    if (sondeando || document.hidden) return;
+    sondeando = true;
+    fetch(API + '/api/chat/mensajes?empresa=' + encodeURIComponent(EMPRESA) + '&session_id=' + encodeURIComponent(sessionId) + '&desde=' + ultimoId, { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        (d.mensajes || []).forEach(function (m) {
+          if (m.id > ultimoId) ultimoId = m.id;
+          if (m.autor === 'trabajador') burbujaPersona(m.nombre, m.texto);
+          else msgs.appendChild(el('div', 'aviso-vivo', m.texto));
+        });
+        if ((d.mensajes || []).length) { abrir(); bajar(); }
+        if (d.atiende) { atiende = d.atiende; setEstado('Te atiende ' + d.atiende); }
+        if (!d.abierta) { detenerSondeo(); setEstado('En línea'); }
+      })
+      .catch(function () { /* sin conexión o límite de frecuencia: se reintenta en el próximo ciclo */ })
+      .then(function () { sondeando = false; });
+  }
+  function iniciarSondeo() {
+    if (sondeo || !/^w[0-9a-f]{32}$/.test(sessionId)) return;
+    try { sessionStorage.setItem(CLAVE_VIVO, '1'); } catch (e) {}
+    sondeo = setInterval(sondear, 3000);
+    sondear();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && sondeo) sondear(); });
+
   var enviando = false;
   function enviar(texto, etiqueta) {
     texto = String(texto || '').trim();
@@ -261,8 +314,9 @@
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
         espera.remove();
-        burbujaBot(d.respuesta, d.pdf, d);
-        setEstado('En línea');
+        if (d.respuesta) burbujaBot(d.respuesta, d.pdf, d);       // con una persona atendiendo, el bot no responde
+        setEstado(d.atencion && d.atencion.atiende ? 'Te atiende ' + d.atencion.atiende : 'En línea');
+        if (d.atencion && d.atencion.abierta) iniciarSondeo();
         try { window.dispatchEvent(new CustomEvent('pitschat:respuesta')); } catch (e) {}   // la tienda actualiza su carrito
       })
       .catch(function () {
@@ -301,6 +355,8 @@
     input.value = '';
     enviar(t);
   });
+
+  try { if (sessionStorage.getItem(CLAVE_VIVO) === '1') iniciarSondeo(); } catch (e) {}   // recarga de página con atención abierta
 
   window.PitsChat = { open: abrir, close: cerrarPanel, send: enviar };
 

@@ -104,6 +104,9 @@
   .msg{padding:7px 11px;border-radius:12px;max-width:88%;white-space:pre-wrap;word-break:break-word;font-size:13px}
   .m-cliente{align-self:flex-end;background:var(--mint-200)}
   .m-bot{align-self:flex-start;background:#fff;border:1px solid var(--mint-200)}
+  .m-sis{align-self:center;background:#fff3d6;font-size:12px;border-radius:10px;max-width:96%;text-align:center}
+  .hilo{max-height:260px;min-height:80px}
+  .envio{display:flex;gap:8px;margin:8px 0 14px}.envio input{flex:1}
   .m-persona{align-self:flex-start;background:var(--cream-200)}
   dl{display:grid;grid-template-columns:minmax(110px,170px) 1fr;gap:6px 12px;margin:0;font-size:14px}
   dt{font-weight:600;color:rgba(40,54,39,.75)} dd{margin:0;word-break:break-word}
@@ -239,7 +242,7 @@
     var d = document.createElement('div'); d.textContent = msg; if (error) d.className = 'err';
     $('toast').appendChild(d); setTimeout(function () { d.remove(); }, error ? 6000 : 3500);
   }
-  function irALogin() { location.href = '/login?volver=' + encodeURIComponent('/panel'); }
+  function irALogin() { try { if (location.hash) sessionStorage.setItem('lia_volver_hash', location.hash); } catch (e) { } location.href = '/login?volver=' + encodeURIComponent('/panel'); }
 
   function api(metodo, ruta, cuerpo, global) {
     var url = API + ruta;
@@ -1270,14 +1273,35 @@
       enlazarTarjetas();
     }, function (e) { $('der-lista').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; });
   }
+  function pintarHilo(caja, mensajes) {
+    caja.innerHTML = mensajes.length ? mensajes.map(function (x) {
+      if (x.autor === 'sistema') return '<div class="msg m-sis" data-id="' + x.id + '">' + esc(x.texto) + '</div>';
+      var mio = x.autor === 'trabajador';
+      return '<div class="msg ' + (mio ? 'm-cliente' : 'm-bot') + '" data-id="' + x.id + '"><b>' + esc(mio ? (x.nombre || 'Equipo') : (x.nombre || 'Cliente')) + '</b><br>' + esc(x.texto) + '<br><small>' + fecha(x.creado) + '</small></div>';
+    }).join('') : '<div class="vacio">Todavía no hay mensajes en este chat.</div>';
+    caja.scrollTop = caja.scrollHeight;
+  }
   function detalleDerivacion(id) {
     var gest = tiene('derivaciones.gestionar');
-    Promise.all([get('/derivaciones/' + id), gest ? get('/derivaciones/asignables') : Promise.resolve({ trabajadores: [] })]).then(function (r) {
-      var d = r[0], asig = r[1].trabajadores;
+    Promise.all([get('/derivaciones/' + id), gest ? get('/derivaciones/asignables') : Promise.resolve({ trabajadores: [] }), get('/derivaciones/' + id + '/chat')]).then(function (r) {
+      var d = r[0], asig = r[1].trabajadores, hilo = r[2];
+      var yo = ctx.usuario.id, abierta = d.estado !== 'cerrada', web = d.canal === 'web', mia = d.asignado_id === yo;
+      var tel = String(d.contacto_telefono || '').replace(/[^\d+]/g, '');
       var html = '<dl><dt>Estado</dt><dd>' + etiquetaEstado(d.estado) + '</dd><dt>Fecha y hora</dt><dd>' + fecha(d.creada) + '</dd><dt>Canal de origen</dt><dd>' + esc(CANAL[d.canal] || d.canal) + '</dd><dt>Motivo</dt><dd>' + esc(d.motivo_etiqueta) + (d.detalle ? ' · ' + esc(d.detalle) : '') +
         '</dd><dt>Contacto</dt><dd>' + esc(d.contacto_nombre || 'Sin nombre') + (d.contacto_telefono ? ' · ' + esc(d.contacto_telefono) : '') + (d.contacto_correo ? ' · ' + esc(d.contacto_correo) : '') + (!d.contacto_telefono && !d.contacto_correo ? ' <small>(no dejó teléfono ni correo)</small>' : '') +
-        '</dd><dt>Trabajador asignado</dt><dd>' + esc(d.asignado_nombre || 'Sin asignar') + '</dd></dl>';
-      html += '<h3>Historial de la conversación</h3><div class="chat">' + (d.historial_conversacion.length ? d.historial_conversacion.map(function (x) { return '<div class="msg ' + (x.rol === 'cliente' ? 'm-cliente' : 'm-bot') + '">' + esc(x.texto) + '<br><small>' + fecha(x.creado) + '</small></div>'; }).join('') : '<div class="vacio">Sin mensajes registrados.</div>') + '</div>';
+        '</dd><dt>Trabajador asignado</dt><dd>' + esc(d.asignado_nombre || 'Sin asignar') + '</dd>' + (d.solucion ? '<dt>Solución</dt><dd>' + esc(d.solucion) + '</dd>' : '') + '</dl>';
+      var acciones = '';
+      if (gest && abierta && !d.asignado_id) acciones += '<button class="btn" id="dd-tomar">Tomar esta solicitud</button>';
+      if (gest && abierta && d.asignado_id && !mia) acciones += '<button class="btn sec" id="dd-mia">Asignármela</button>';
+      if (tel.length >= 6 && abierta) acciones += '<a class="btn sec" id="dd-llamar" href="tel:' + esc(tel) + '">📞 Llamar a ' + esc(d.contacto_telefono) + '</a>';
+      if (acciones) html += '<div class="row" style="margin:10px 0">' + acciones + '</div>';
+      if (web) {
+        html += '<h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
+        if (gest && abierta && mia) html += '<div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
+        else if (abierta) html += '<div class="nota" style="margin-top:8px">' + (d.asignado_id ? 'Solo quien tiene asignada la solicitud puede responder.' : 'Toma la solicitud para responder al cliente.') + '</div>';
+        if (gest && abierta && mia) html += '<h3>Cerrar la solicitud</h3><div class="envio"><input id="dd-solucion" maxlength="500" placeholder="¿Cómo se resolvió? (queda anotado)" aria-label="Solución"><button class="btn sec" id="dd-cerrar-sol">Cerrar solicitud</button></div><div id="dd-solmsg"></div>';
+      }
+      html += '<h3>Historial de la conversación con el asistente</h3><div class="chat">' + (d.historial_conversacion.length ? d.historial_conversacion.map(function (x) { return '<div class="msg ' + (x.rol === 'cliente' ? 'm-cliente' : 'm-bot') + '">' + esc(x.texto) + '<br><small>' + fecha(x.creado) + '</small></div>'; }).join('') : '<div class="vacio">Sin mensajes registrados.</div>') + '</div>';
       html += '<h3>Seguimiento</h3>' + tabla(['Fecha', 'Estado', 'Por', 'Nota'], d.historial_estados.map(function (h) { return '<tr><td>' + fecha(h.creado) + '</td><td>' + esc(ESTADO_DER[h.estado] || h.estado) + '</td><td>' + esc(h.usuario) + '</td><td>' + esc(h.nota) + '</td></tr>'; }));
       if (gest) {
         html += '<h3>Gestionar</h3><div class="filtros"><label>Asignar a<select id="dd-asig">' + opciones(asig.map(function (a) { return [a.id, a.nombre || a.usuario]; }), d.asignado_id, 'Sin asignar') + '</select></label>' +
@@ -1286,6 +1310,46 @@
       } else html += '<div class="row"><button class="btn sec" id="dd-cerrar">Cerrar ventana</button></div>';
       var m = modal('Solicitud #' + d.id, html, true);
       m.querySelector('#dd-cerrar').addEventListener('click', m.cerrar);
+      function reabrir() { m.cerrar(); detalleDerivacion(id); if (seccion === 'seguimiento') listarDer(); }
+      function accion(btn, ruta, cuerpo, destinoMsg) {
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          api('POST', ruta, cuerpo ? cuerpo() : {}).then(function () { toast('Listo'); reabrir(); },
+            function (e) { btn.disabled = false; var z = m.querySelector(destinoMsg || '#dd-msg'); if (z) z.innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; else toast(e.message, true); });
+        });
+      }
+      accion(m.querySelector('#dd-tomar'), '/derivaciones/' + id + '/tomar');
+      accion(m.querySelector('#dd-mia'), '/derivaciones/' + id + '/asignar', function () { return { trabajador_id: yo }; });
+      var sol = m.querySelector('#dd-solucion');
+      accion(m.querySelector('#dd-cerrar-sol'), '/derivaciones/' + id + '/cerrar', function () { return { solucion: sol.value }; }, '#dd-solmsg');
+      if (web) {
+        var caja = m.querySelector('#dd-hilo'), ultimo = 0;
+        pintarHilo(caja, hilo.mensajes); hilo.mensajes.forEach(function (x) { if (x.id > ultimo) ultimo = x.id; });
+        var enviar = m.querySelector('#dd-enviar'), texto = m.querySelector('#dd-texto');
+        if (enviar) {
+          var mandar = function () {
+            var t = texto.value.trim(); if (!t) return;
+            enviar.disabled = true;
+            api('POST', '/derivaciones/' + id + '/mensaje', { texto: t }).then(function (h) {
+              texto.value = ''; enviar.disabled = false; pintarHilo(caja, h.mensajes); ultimo = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : ultimo; texto.focus();
+            }, function (e) { enviar.disabled = false; m.querySelector('#dd-chatmsg').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; });
+          };
+          enviar.addEventListener('click', mandar);
+          texto.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mandar(); } });
+        }
+        // mientras la ventana está abierta y la solicitud sigue abierta, se buscan mensajes nuevos cada 5 segundos
+        if (abierta) {
+          var reloj = setInterval(function () {
+            if (!document.body.contains(m)) { clearInterval(reloj); return; }
+            if (document.hidden) return;
+            get('/derivaciones/' + id + '/chat').then(function (h) {
+              var ult = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : 0;
+              if (ult !== ultimo) { ultimo = ult; pintarHilo(caja, h.mensajes); }
+            }, function () { });
+          }, 5000);
+        }
+      }
       var g = m.querySelector('#dd-guardar');
       if (g) g.addEventListener('click', function () {
         var asignar = m.querySelector('#dd-asig').value, estado = m.querySelector('#dd-est').value, nota = m.querySelector('#dd-nota').value, pasos = [];
@@ -1455,14 +1519,14 @@
       var h = '<div class="top"><div><h2>Usuarios</h2><p class="sub">Cuentas, roles y permisos. Las contraseñas son temporales: cada persona define la suya al ingresar.</p></div><button class="btn" id="us-nuevo">+ Nuevo usuario</button></div>';
       if (admin) h += '<div class="card"><label style="max-width:320px">Filtrar por empresa<select id="us-emp">' + opciones(meta.empresas.map(function (e) { return [e.id, e.nombre]; }), usrEmpresa, 'Todas') + '</select></label></div><div style="height:10px"></div>';
       h += '<div class="card">' + tabla(['Usuario', 'Nombre', 'Rol', admin ? 'Empresa' : '', 'Estado', 'Último acceso', ''].filter(function (x) { return x !== ''; }).concat(['']), lista.map(function (u) {
-        return '<tr><td><b>' + esc(u.usuario) + '</b></td><td>' + esc(u.nombre) + '</td><td>' + esc(u.rol_etiqueta) + (u.permisos_extra.length || u.permisos_quitar.length ? ' <span class="badge b-ama" title="Permisos ajustados">ajustado</span>' : '') + '</td>' + (admin ? '<td>' + esc(u.empresa || '—') + '</td>' : '') +
+        return '<tr><td><b>' + esc(u.usuario) + '</b></td><td>' + esc(u.nombre) + (u.correo ? '<br><small>' + esc(u.correo) + '</small>' : '') + '</td><td>' + esc(u.rol_etiqueta) + (u.permisos_extra.length || u.permisos_quitar.length ? ' <span class="badge b-ama" title="Permisos ajustados">ajustado</span>' : '') + '</td>' + (admin ? '<td>' + esc(u.empresa || '—') + '</td>' : '') +
           '<td>' + (u.activo ? badge('Activo') : badge('Inactivo', 'b-gris')) + (u.debe_cambiar_clave ? ' ' + badge('Clave temporal', 'b-ama') : '') + '</td><td>' + fecha(u.ultimo_acceso) + '</td><td class="num"><button class="btn sec mini" data-ue="' + u.id + '">Editar</button> <button class="btn sec mini" data-up="' + u.id + '">Permisos</button> <button class="btn sec mini" data-uc="' + u.id + '">Restablecer clave</button> <button class="btn sec mini" data-ua="' + u.id + '">' + (u.activo ? 'Desactivar' : 'Activar') + '</button> <button class="btn sec mini" data-uh="' + u.id + '">Actividad</button></td></tr>';
       })) + '</div>';
       setTimeout(function () {
         var mapa = {}; lista.forEach(function (u) { mapa[u.id] = u; });
         var se = $('us-emp'); if (se) se.addEventListener('change', function () { usrEmpresa = this.value; cargar(); });
         $('us-nuevo').addEventListener('click', function () {
-          var campos = [{ n: 'usuario', l: 'ID de trabajador', req: 1, max: 30, ayuda: 'Ej.: tomas. Para entrar usará «código-de-empresa.ID» (ej.: pits.tomas), así no se mezcla con los administradores de Lia. Letras, números, punto, guion o @.' }, { n: 'nombre', l: 'Nombre completo', max: 100 },
+          var campos = [{ n: 'usuario', l: 'ID de trabajador', req: 1, max: 30, ayuda: 'Ej.: tomas. Para entrar usará «código-de-empresa.ID» (ej.: pits.tomas), así no se mezcla con los administradores de Lia. Letras, números, punto, guion o @.' }, { n: 'nombre', l: 'Nombre completo', max: 100 }, { n: 'correo', l: 'Correo (para avisos de solicitudes)', t: 'email', max: 150, ayuda: 'Opcional. Aquí recibe el aviso cuando le asignen una solicitud de atención.' },
             { n: 'rol', l: 'Rol', t: 'select', req: 1, op: meta.roles.map(function (x) { return [x.id, x.etiqueta]; }), v: 'vendedor' }];
           if (admin) campos.push({ n: 'empresa_id', l: 'Empresa', t: 'select', op: meta.empresas.map(function (e) { return [e.id, e.nombre]; }), vacio: 'Selecciona…', v: usrEmpresa });
           formulario('Nuevo usuario', campos, 'Crear usuario', function (d, m) {
@@ -1471,7 +1535,7 @@
         });
         function bind(attr, fn) { Array.prototype.forEach.call($('vista').querySelectorAll('[' + attr + ']'), function (b) { b.addEventListener('click', function () { fn(mapa[b.getAttribute(attr)]); }); }); }
         bind('data-ue', function (u) {
-          var campos = [{ n: 'nombre', l: 'Nombre completo', v: u.nombre, max: 100 }, { n: 'rol', l: 'Rol', t: 'select', op: meta.roles.map(function (x) { return [x.id, x.etiqueta]; }), v: u.rol }];
+          var campos = [{ n: 'nombre', l: 'Nombre completo', v: u.nombre, max: 100 }, { n: 'correo', l: 'Correo (para avisos de solicitudes)', t: 'email', v: u.correo, max: 150 }, { n: 'rol', l: 'Rol', t: 'select', op: meta.roles.map(function (x) { return [x.id, x.etiqueta]; }), v: u.rol }];
           if (admin && u.rol !== 'admin') campos.push({ n: 'empresa_id', l: 'Empresa', t: 'select', op: meta.empresas.map(function (e) { return [e.id, e.nombre]; }), v: u.empresa_id });
           formulario('Editar usuario · ' + u.usuario, campos, 'Guardar', function (d, m) {
             var cambios = {}; Object.keys(d).forEach(function (k) { if (String(d[k]) !== String(u[k] == null ? '' : u[k])) cambios[k] = d[k]; });
@@ -1589,8 +1653,12 @@
     fetch(API + '/contexto', { credentials: 'same-origin' }).then(function (r) { if (r.status === 401) { irALogin(); throw new Error('login'); } return r.json(); }).then(function (c) {
       ctx = c;
       if (c.debe_cambiar_clave) { $vista.innerHTML = '<div class="nota">Define una contraseña nueva para continuar.</div>'; $('menu').innerHTML = ''; formClave(true); return; }
-      var h = (location.hash || '').slice(1); if (VISTAS[h] && c.secciones.some(function (s) { return s.id === h; })) seccion = h;
+      var h = (location.hash || '').slice(1);
+      if (!h) { try { h = (sessionStorage.getItem('lia_volver_hash') || '').slice(1); sessionStorage.removeItem('lia_volver_hash'); } catch (e) { } }
+      var partes = h.split('/'); h = partes[0];            // enlaces de los correos: #seguimiento/N abre esa solicitud
+      if (VISTAS[h] && c.secciones.some(function (s) { return s.id === h; })) seccion = h;
       pintarEncabezado(); pintarMenu(); cargar(); montarAsistente();
+      if (h === 'seguimiento' && /^\d{1,12}$/.test(partes[1] || '') && seccion === 'seguimiento') setTimeout(function () { detalleDerivacion(partes[1]); }, 400);
     }, function (e) { if (e.message !== 'login') $vista.innerHTML = '<div class="aviso">No pudimos conectar con el servidor.</div>'; });
   }
   // ------------------------------------------------------------ asistente interno (chat solo para el personal)
