@@ -34,6 +34,7 @@ import derivaciones
 import empresas
 import erp
 import errores
+import ia
 import plataforma
 import rutas_panel
 import sesiones_chat
@@ -913,6 +914,10 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
     opciones.clear()
     fix = correcciones_de(texto, empresa_id)
     lineas = ["Entendí «" + "», «".join(fix.values()) + "». Encontré estas opciones:"] if fix else ["Encontré estas opciones:"]
+    # Asistente con modelo de lenguaje (opcional): redacta con los productos encontrados; si no hay clave o falla, queda el texto de siempre
+    redactado = ia.redactar(texto, contexto_para_ia(texto, LIMITE_RESULTADOS, empresa_id))
+    if redactado:
+        lineas = [redactado, "Estas son las opciones:"]
     for idx, prod in enumerate(resultados, 1):
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
         lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")

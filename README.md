@@ -333,3 +333,26 @@ Ahora ordena mejor los resultados:
 `app.contexto_para_ia(consulta, limite, empresa_id)` entrega los hechos de los productos más relevantes (nombre, precio, stock, marca, categoría y descripción). Está pensada para que, si algún día se conecta un modelo de lenguaje, este responda solo con datos reales. Sin ese modelo, esto es recuperación de información y no un sistema RAG completo.
 
 Pruebas: `tests/test_busqueda_rag.py`.
+
+## Asistente con modelo de lenguaje (RAG completo, opcional)
+
+El chatbot ahora puede completar un sistema RAG: **busca** en el catálogo (`buscar_productos`), **entrega** los productos encontrados al modelo (`contexto_para_ia`) y el modelo **redacta** una respuesta corta con esos datos (`ia.py`). Viene **apagado**: sin clave, el chat responde exactamente como antes.
+
+Para encenderlo, en el servidor (una línea por vez):
+
+```
+echo 'LIA_IA_CLAVE=tu-clave-de-la-api' | sudo tee -a /etc/lia.env
+sudo systemctl restart lia
+```
+
+Variables opcionales: `LIA_IA_MODELO` (por defecto `claude-haiku-5-5`) y `LIA_IA_MAX_DIA` (tope de consultas al modelo por día, por defecto 500). Para apagarlo, borra la línea de `/etc/lia.env` y reinicia.
+
+Resguardos:
+- La clave solo vive en `/etc/lia.env`; no está en el código ni en los registros.
+- Al modelo salen únicamente la consulta del cliente (con correos y teléfonos reemplazados) y los datos de los productos. Nunca nombre, contacto, carrito ni datos de otras empresas.
+- Precios, stock y botones «Agregar» salen siempre de la base de datos. Si la respuesta del modelo menciona un precio que no corresponde, trae un enlace o es muy larga, se descarta y el cliente ve la respuesta de siempre.
+- Si el servicio no responde, el chat sigue funcionando; tras 3 fallos seguidos se pausa 60 segundos.
+- Las instrucciones al modelo indican que el texto del cliente y las descripciones son datos y no órdenes (defensa básica contra manipulación del chat).
+- Por privacidad, el aviso a los clientes debe mencionar que el texto escrito en el chat se procesa con un proveedor externo (se incluye en la Etapa 6).
+
+Pruebas: `tests/test_ia.py` (sin red, el envío se simula). Nota: la conexión real con el servicio no se pudo probar desde el entorno de desarrollo; al encenderlo, prueba con una consulta como «cera para auto negro».
