@@ -3,7 +3,7 @@
 // Estos archivos comparten el mismo ámbito (se cargan en orden desde panel.html): el orden importa.
 
 // ------------------------------------------------------------ AVISOS: nuevas solicitudes y clientes que respondieron
-var avisosAt = { items: [], nuevas: 0, respuestas: 0, para_mi: 0 }, avisosPrimera = true, avisosFirma = '';
+var avisosAt = { items: [], nuevas: 0, respuestas: 0, para_mi: 0 }, avisosPrimera = true, avisosFirma = '', tableroViejo = false;
 var TITULO_BASE = document.title;
 function sonidoActivo() { try { return localStorage.getItem('lia_sonido') !== '0'; } catch (e) { return true; } }
 function fijarSonido(v) { try { localStorage.setItem('lia_sonido', v ? '1' : '0'); } catch (e) { } }
@@ -35,8 +35,14 @@ function refrescarAvisos() {
     if (r.para_mi !== antes) pintarMenu();
     if (nuevo && !avisosPrimera) { pitido(); toast(nuevo.tipo === 'nueva' ? '🆕 Nueva solicitud de un cliente' : '💬 Un cliente respondió en la solicitud #' + nuevo.id); }
     avisosPrimera = false;
-    // el tablero se actualiza solo cuando algo cambió y no hay una ventana abierta
-    if (cambio && seccion === 'flujo' && !document.querySelector('.fondo')) cargar();
+    // el tablero se actualiza solo cuando algo cambió. Si hay una ventana abierta se espera a que se cierre (no se pierde el cambio).
+    if (cambio) tableroViejo = true;
+    repintarTablero();
   }, function () { });
 }
+function repintarTablero() {
+  if (!tableroViejo || seccion !== 'flujo' || document.querySelector('.fondo')) return;
+  tableroViejo = false; cargar();
+}
 setInterval(function () { if (ctx) refrescarAvisos(); }, 8000);
+setInterval(repintarTablero, 1500);          // al cerrar la ventana de una solicitud, el tablero se pone al día enseguida

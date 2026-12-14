@@ -159,7 +159,7 @@ function detalleDerivacion(id) {
           var t = texto.value.trim(); if (!t) return;
           enviar.disabled = true;
           api('POST', '/derivaciones/' + id + '/mensaje', { texto: t }).then(function (h) {
-            texto.value = ''; enviar.disabled = false; pintarHilo(caja, h.mensajes); ultimo = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : ultimo; texto.focus();
+            texto.value = ''; enviar.disabled = false; refrescarAvisos(); pintarHilo(caja, h.mensajes); ultimo = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : ultimo; texto.focus();
           }, function (e) { enviar.disabled = false; m.querySelector('#dd-chatmsg').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; });
         };
         enviar.addEventListener('click', mandar);
