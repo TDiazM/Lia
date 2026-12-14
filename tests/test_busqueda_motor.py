@@ -97,6 +97,11 @@ class TestMotor(unittest.TestCase):
         self.assertEqual(ids[0], 1)
         self.assertEqual(self.buscar("xqzwv"), ([], {}))
 
+    def test_champo_encuentra_shampoo_antes_que_los_parientes_lejanos(self):
+        ids, _ = self.buscar("un champo")
+        self.assertEqual(ids[0], 1)                         # shampoo
+        self.assertLess(ids.index(1), ids.index(9) if 9 in ids else 99)   # antes que la esponja «de lavado»
+
     def test_catalogo_vacio_no_falla(self):
         ix = busqueda.Indice([], SIN)
         self.assertEqual(ix.buscar(["cera"], RELLENO), ([], {}))
@@ -143,6 +148,9 @@ class TestCatalogoReal(unittest.TestCase):
     def test_shampoo_no_trae_esponjas_ni_cera_trae_ceramicos(self):
         self.assertTrue(all("shampoo" in n for n in self.top("shampoo", 5)[0]))
         self.assertFalse(any("ceramic" in n or "cerámic" in n for n in self.top("cera", 5)[0]))
+
+    def test_un_champo_trae_shampoos(self):
+        self.assertTrue(all("shampoo" in n for n in self.top("un champo", 5)[0]))
 
     def test_want_wash_the_car(self):
         nombres, corr = self.top("i want wash the car")

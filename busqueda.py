@@ -16,7 +16,7 @@ from difflib import SequenceMatcher, get_close_matches
 
 K1, B = 1.2, 0.75
 PESO_NOMBRE, PESO_DETALLE = 3.0, 1.0
-PESO_SINONIMO, PESO_CORREGIDA = 0.5, 0.9
+PESO_SINONIMO, PESO_SINONIMO_CLAVE, PESO_CORREGIDA = 0.5, 0.9, 0.9    # clave = la palabra principal del grupo
 COBERTURA_SINONIMO = 0.7
 
 # Palabras que no son un producto: saludos, verbos y muletillas del cliente, y relleno en inglés.
@@ -89,11 +89,12 @@ class Indice:
         self.prom_d = (sum(self.largo_d) / self.n) if self.n else 1.0
         self.raices = sorted(self.post)
         # grupos de sinónimos como conjuntos de raíces (de palabras sueltas)
-        self.grupos = []
+        self.grupos = []                                          # (raíces de la palabra principal, raíces de todo el grupo)
         for g in grupos_sinonimos:
             rs = {raiz(t) for palabra in g for t in tokens(palabra) if not t.isdigit()}
+            clave = {raiz(t) for t in tokens(g[0]) if not t.isdigit()} if g else set()
             if rs:
-                self.grupos.append(rs)
+                self.grupos.append((clave, rs))
         for g in grupos_sinonimos:                                # las palabras de los sinónimos también sirven para corregir tipeos
             for palabra in g:
                 for t in tokens(palabra):
@@ -110,12 +111,16 @@ class Indice:
             out.update(x for x in self.raices if len(x) >= 5 and abs(len(x) - len(r)) <= 2 and (x.startswith(r) or r.startswith(x)))
         return out
 
-    def sinonimos_de(self, termino: str) -> set:
+    def sinonimos_de(self, termino: str) -> dict:
+        """{raíz: peso} de las palabras equivalentes según keywords.json. La palabra principal del grupo («shampoo») pesa más
+        que sus parientes lejanos («espuma», «lavado»)."""
         r = raiz(termino)
-        out = set()
-        for g in self.grupos:
+        out = {}
+        for clave, g in self.grupos:
             if any(x == r or (len(x) >= 5 and len(r) >= 5 and abs(len(x) - len(r)) <= 2 and (x.startswith(r) or r.startswith(x))) for x in g):
-                out.update(x for x in g if x in self.post)
+                for x in g:
+                    if x in self.post:
+                        out[x] = max(out.get(x, 0.0), PESO_SINONIMO_CLAVE if x in clave else PESO_SINONIMO)
         return out
 
     # ---------------------------------------------------------------- tipeos
@@ -151,7 +156,7 @@ class Indice:
         correcciones, plan = {}, []
         for t in terminos:
             directas = self.raices_de(t)
-            sin = self.sinonimos_de(t) - directas
+            sin = {r: w for r, w in self.sinonimos_de(t).items() if r not in directas}
             corregida = None
             df_directo = len({p for r in directas for p in self.post[r]})
             if (not directas and not sin) or (t not in self.palabras and not sin and df_directo <= 30):
@@ -176,7 +181,7 @@ class Indice:
 
         candidatos = set()
         for p in plan:
-            for r in p["directas"] | p["sin"]:
+            for r in set(p["directas"]) | set(p["sin"]):
                 candidatos.update(self.post[r])
         resultados = []
         for pos in candidatos:
@@ -189,10 +194,10 @@ class Indice:
                         v = self._bm25(pos, tf[0], tf[1]) * (PESO_CORREGIDA if p["corregida"] else 1.0)
                         if v > mejor:
                             mejor, es_directa, en_nombre = v, True, bool(tf[0])
-                for r in p["sin"]:
+                for r, peso in p["sin"].items():
                     tf = self.post[r].get(pos)
                     if tf:
-                        v = self._bm25(pos, tf[0], tf[1]) * PESO_SINONIMO
+                        v = self._bm25(pos, tf[0], tf[1]) * peso
                         if v > mejor:
                             mejor, es_directa, en_nombre = v, False, bool(tf[0])
                 if mejor:
