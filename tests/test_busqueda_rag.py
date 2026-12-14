@@ -19,6 +19,9 @@ CATALOGO = [
     _p(6, "Limpiador de Tapicería y Alfombras", "limpia tapiceria", precio=7000),
     _p(7, "Limpiador de Parabrisas", "vidrios", precio=2500),
     _p(8, "Shampoo Ph Neutro 1,5 L", "lavado de autos", precio=6000),
+    _p(10, "Motorlife Porta Celular", "soporte", precio=7000),
+    _p(11, "Vonixx Moto-V Limpiador para Motocicletas", "limpia motos", precio=11990),
+    _p(12, "Acabado Ceramico Spray", "ceramico", precio=15000),
 ]
 
 
@@ -65,6 +68,16 @@ class TestBusquedaRecuperacion(unittest.TestCase):
         extra = CATALOGO + [_p(9, "Sonax Xtreme Spray+seal", "sellador", precio=16990)]
         self.app.cargar_catalogo = lambda empresa_id=1: extra
         self.assertEqual(self.app.correcciones_de("recomendación de sera"), {"sera": "cera"})
+
+    def test_palabra_corta_no_coincide_con_la_marca_ni_con_otra_palabra_mas_larga(self):
+        ids = self.ids("moto")
+        self.assertEqual(ids, [11])                    # «Motorlife» no es «moto»; «motocicletas» sí (sinónimo)
+        self.assertNotIn(12, self.ids("cera"))         # «cera» no encuentra «ceramico»
+        self.assertIn(4, self.ids("ceras"))            # pero sí el plural
+
+    def test_palabras_de_relleno_no_cuentan_como_busqueda(self):
+        self.assertEqual(self.app.expandir_terminos("ayuda no se con que lavar mi moto")[0], ["lavar", "moto"])
+        self.assertEqual(self.ids("ayuda no se con que lavar mi moto")[0], 11)
 
     def test_los_tipeos_normales_se_siguen_corrigiendo(self):
         self.assertEqual(self.app.correcciones_de("shanpoo"), {"shanpoo": "shampoo"})

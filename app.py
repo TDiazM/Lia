@@ -94,7 +94,7 @@ if os.path.exists(kw_path):
 
 PALABRAS_VACIAS = {
     "para", "los", "las", "con", "del", "una", "uno", "unos", "unas", "por", "que",
-    "de", "la", "el", "en", "un", "y", "al", "es", "lo", "me", "recomendacion", "recomiendas", "recomiendan", "recomienda", "sugerencia",
+    "de", "la", "el", "en", "un", "y", "al", "es", "lo", "me", "no", "se", "si", "sin", "ayuda", "ayudame", "recomendacion", "recomiendas", "recomiendan", "recomienda", "sugerencia",
     "quiero", "busco", "necesito", "hola", "favor", "algo", "mi", "mis", "tu", "sus",
     # relleno en inglés («i want wash the car»): se ignora para que no se «corrija» a una palabra del catálogo
     "i", "want", "the", "to", "my", "for", "with", "and", "need", "please", "some", "you", "have", "do", "can", "looking",
@@ -273,7 +273,10 @@ def expandir_terminos(consulta: str):
 
 def _puntaje_termino(termino: str, texto: str, peso_nombre: float, peso_detalle: float) -> float:
     """Puntaje de un término contra un texto; coincide al inicio de palabra, no a mitad."""
-    if not re.search(r"(?<!\w)" + re.escape(termino), texto):
+    # Palabras cortas («moto», «cera») solo coinciden completas o en plural: así «moto» no encuentra la marca «Motorlife»
+    # ni «cera» encuentra «cerámico». Las largas siguen coincidiendo por el inicio de la palabra.
+    patron = re.escape(termino) + (r"(?:e?s)?(?!\w)" if len(termino) <= 4 else "")
+    if not re.search(r"(?<!\w)" + patron, texto):
         return 0.0
     exacta = re.search(r"(?<!\w)" + re.escape(termino) + r"(?!\w)", texto) is not None
     return peso_nombre * (2.0 if exacta else 1.0) if peso_nombre else peso_detalle

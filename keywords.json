@@ -5,7 +5,10 @@
       "champú",
       "lavado",
       "jabón",
-      "espuma"
+      "espuma",
+      "lavar",
+      "lavarlo",
+      "lavarla"
     ],
     "limpiador": [
       "limpia",
@@ -39,6 +42,11 @@
       "tapizados",
       "estofado",
       "estofados"
+    ],
+    "moto": [
+      "motos",
+      "motocicleta",
+      "motocicletas"
     ]
   },
   "prioridades": [
