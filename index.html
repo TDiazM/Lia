@@ -584,13 +584,16 @@
             ? window.PITS_API_BASE
             : (location.protocol === 'file:' ? 'http://localhost:8000' : '');
 
+        // Identificador de sesión: 128 bits aleatorios del navegador. Es el "secreto" que permite leer los mensajes
+        // de la atención en vivo, así que nunca se genera con la hora ni con números pseudoaleatorios.
         function obtenerSessionId() {
             let id = null;
             try { id = sessionStorage.getItem('pits_session'); } catch (e) {}
-            if (!id) {
-                const b = new Uint8Array(12);
-                (window.crypto || {getRandomValues: function (a) { for (let i = 0; i < a.length; i++) a[i] = Date.now() % 256; return a; }}).getRandomValues(b);
-                id = 'web_' + Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
+            if (!id || !/^w[0-9a-f]{32}$/.test(id)) {          // los identificadores antiguos (web_...) se reemplazan
+                const c = window.crypto || window.msCrypto;
+                if (!c || !c.getRandomValues) return 'w_sin_atencion_en_vivo';   // el chat funciona, pero sin atención en vivo
+                const b = new Uint8Array(16); c.getRandomValues(b);
+                id = 'w' + Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
                 try { sessionStorage.setItem('pits_session', id); } catch (e) {}
             }
             return id;
@@ -615,6 +618,54 @@
                     <div class="bg-forest-800 text-cream-100 p-2.5 rounded-2xl rounded-tr-none max-w-[85%] break-words">${escapeHtml(textoPlano)}</div>
                 </div>`;
         }
+
+        function burbujaPersona(nombre, texto) {
+            return `
+                <div class="flex gap-2 items-start">
+                    <div class="w-6 h-6 rounded-lg bg-sage-500 text-cream-100 flex items-center justify-center text-[10px] flex-shrink-0 mt-0.5">👤</div>
+                    <div class="bg-forest-950 text-mint-200 p-2.5 rounded-2xl rounded-tl-none max-w-[85%] border border-terracotta-500/60">
+                        <div class="text-[10px] font-mono opacity-70 mb-0.5">${escapeHtml(nombre || 'Equipo')}</div>${escapeHtml(texto)}
+                    </div>
+                </div>`;
+        }
+
+        // ---------- Atención en vivo: con una solicitud abierta se consultan mensajes nuevos cada 3 segundos ----------
+        const CLAVE_VIVO = 'pits_vivo';
+        let sondeo = null, ultimoId = 0, sondeando = false;
+
+        function detenerSondeo() {
+            if (sondeo) { clearInterval(sondeo); sondeo = null; }
+            try { sessionStorage.removeItem(CLAVE_VIVO); } catch (e) {}
+        }
+
+        async function sondear() {
+            if (sondeando || document.hidden) return;
+            sondeando = true;
+            try {
+                const r = await fetch(API_BASE + '/api/chat/mensajes?empresa=pits&session_id=' + encodeURIComponent(SESSION_ID) + '&desde=' + ultimoId, { cache: 'no-store' });
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                const d = await r.json();
+                const box = document.getElementById('simulador-box');
+                (d.mensajes || []).forEach(m => {
+                    if (m.id > ultimoId) ultimoId = m.id;
+                    box.insertAdjacentHTML('beforeend', m.autor === 'trabajador'
+                        ? burbujaPersona(m.nombre, m.texto)
+                        : `<div class="text-center text-[11px] text-cream-100/70 bg-forest-950/60 rounded-lg px-2 py-1">${escapeHtml(m.texto)}</div>`);
+                });
+                if ((d.mensajes || []).length) box.scrollTop = box.scrollHeight;
+                if (!d.abierta) { detenerSondeo(); setEstado('ONLINE', true); }
+                else if (d.atiende) setEstado('TE ATIENDE ' + String(d.atiende).toUpperCase(), true);
+            } catch (e) { /* sin conexión o límite de frecuencia: se reintenta en el próximo ciclo */ }
+            sondeando = false;
+        }
+
+        function iniciarSondeo() {
+            if (sondeo || !/^w[0-9a-f]{32}$/.test(SESSION_ID)) return;
+            try { sessionStorage.setItem(CLAVE_VIVO, '1'); } catch (e) {}
+            sondeo = setInterval(sondear, 3000);
+            sondear();
+        }
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && sondeo) sondear(); });
 
         function renderSimulador(mensajes) {
             const box = document.getElementById('simulador-box');
@@ -674,15 +725,18 @@
                 });
                 if (!resp.ok) throw new Error('HTTP ' + resp.status);
                 const data = await resp.json();
-                html = respuestaAHtml(data.respuesta, data.pdf);
-                setEstado('ONLINE', true);
+                html = data.respuesta ? respuestaAHtml(data.respuesta, data.pdf) : null;   // con una persona atendiendo, el bot no responde
+                setEstado(data.atencion && data.atencion.atiende ? 'TE ATIENDE ' + String(data.atencion.atiende).toUpperCase() : 'ONLINE', true);
+                if (data.atencion && data.atencion.abierta) iniciarSondeo();
             } catch (err) {
                 html = 'No pude conectar con el asistente. Inicia el servidor con <code>uvicorn app:app --port 8000</code> y abre <code>http://localhost:8000</code>.';
                 setEstado('SIN CONEXIÓN', false);
             }
 
             const escribiendo = document.getElementById('escribiendo');
-            if (escribiendo) {
+            if (html === null) {
+                if (escribiendo) escribiendo.closest('.flex.gap-2').remove();
+            } else if (escribiendo) {
                 escribiendo.closest('.flex.gap-2').outerHTML = burbujaBot(html);
             } else {
                 box.insertAdjacentHTML('beforeend', burbujaBot(html));
@@ -779,6 +833,7 @@
             cambiarOpcion('api');
             actualizarCalculo();
             comprobarServidor();
+            try { if (sessionStorage.getItem(CLAVE_VIVO) === '1') iniciarSondeo(); } catch (e) {}   // recarga con atención abierta
         }
     </script>
 
