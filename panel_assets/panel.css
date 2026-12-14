@@ -170,3 +170,4 @@ dt{font-weight:600;color:rgba(40,54,39,.75)} dd{margin:0;word-break:break-word}
 .rapidas .chip{font-size:12px;font-weight:500;padding:4px 10px}
 .ctx{background:#fff;border:1px solid var(--mint-200);border-radius:10px;padding:8px 12px;margin:10px 0;font-size:13px}
 .ctx ul{margin:4px 0 6px;padding-left:18px}
+.pestana[hidden]{display:none}

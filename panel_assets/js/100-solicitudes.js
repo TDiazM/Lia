@@ -95,21 +95,36 @@ function detalleDerivacion(id) {
     if (gest && abierta && d.asignado_id && !mia) acciones += '<button class="btn sec" id="dd-mia">Asignármela</button>';
     if (tel.length >= 6 && abierta) acciones += '<a class="btn sec" id="dd-llamar" href="tel:' + esc(tel) + '">📞 Llamar a ' + esc(d.contacto_telefono) + '</a>';
     if (acciones) html += '<div class="row" style="margin:10px 0">' + acciones + '</div>';
+    // La ventana se divide en pestañas: «Atender» (chat y cierre), «Gestionar» (asignar y estado) e «Historial» (opcional).
+    var pAtender = '', pHistorial = '', pGestion = '';
     if (web) {
-      html += '<div id="dd-ctx"></div><h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
-      if (gest && abierta && mia) html += '<div class="rapidas" id="dd-rap" aria-label="Respuestas rápidas"></div><div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
-      else if (abierta) html += '<div class="nota" style="margin-top:8px">' + (d.asignado_id ? 'Solo quien tiene asignada la solicitud puede responder.' : 'Toma la solicitud para responder al cliente.') + '</div>';
-      if (gest && abierta && mia) html += '<h3>Cerrar la solicitud</h3><div class="envio"><input id="dd-solucion" maxlength="500" placeholder="¿Cómo se resolvió? (queda anotado)" aria-label="Solución"><button class="btn sec" id="dd-cerrar-sol">Cerrar solicitud</button></div><div id="dd-solmsg"></div>';
+      pAtender += '<div id="dd-ctx"></div><h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
+      if (gest && abierta && mia) pAtender += '<div class="rapidas" id="dd-rap" aria-label="Respuestas rápidas"></div><div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
+      else if (abierta) pAtender += '<div class="nota" style="margin-top:8px">' + (d.asignado_id ? 'Solo quien tiene asignada la solicitud puede responder.' : 'Toma la solicitud para responder al cliente.') + '</div>';
+      if (gest && abierta && mia) pAtender += '<h3>Cerrar la solicitud</h3><div class="envio"><input id="dd-solucion" maxlength="500" placeholder="¿Cómo se resolvió? (queda anotado)" aria-label="Solución"><button class="btn sec" id="dd-cerrar-sol">Cerrar solicitud</button></div><div id="dd-solmsg"></div>';
     }
-    html += '<h3>Historial de la conversación con el asistente</h3><div class="chat">' + (d.historial_conversacion.length ? d.historial_conversacion.map(function (x) { return '<div class="msg ' + (x.rol === 'cliente' ? 'm-cliente' : 'm-bot') + '">' + esc(x.texto) + '<br><small>' + fecha(x.creado) + '</small></div>'; }).join('') : '<div class="vacio">Sin mensajes registrados.</div>') + '</div>';
-    html += '<h3>Seguimiento</h3>' + tabla(['Fecha', 'Estado', 'Por', 'Nota'], d.historial_estados.map(function (h) { return '<tr><td>' + fecha(h.creado) + '</td><td>' + esc(ESTADO_DER[h.estado] || h.estado) + '</td><td>' + esc(h.usuario) + '</td><td>' + esc(h.nota) + '</td></tr>'; }));
+    pHistorial += '<h3>Historial de la conversación con el asistente</h3><div class="chat">' + (d.historial_conversacion.length ? d.historial_conversacion.map(function (x) { return '<div class="msg ' + (x.rol === 'cliente' ? 'm-cliente' : 'm-bot') + '">' + esc(x.texto) + '<br><small>' + fecha(x.creado) + '</small></div>'; }).join('') : '<div class="vacio">Sin mensajes registrados.</div>') + '</div>';
+    pHistorial += '<h3>Seguimiento</h3>' + tabla(['Fecha', 'Estado', 'Por', 'Nota'], d.historial_estados.map(function (h) { return '<tr><td>' + fecha(h.creado) + '</td><td>' + esc(ESTADO_DER[h.estado] || h.estado) + '</td><td>' + esc(h.usuario) + '</td><td>' + esc(h.nota) + '</td></tr>'; }));
     if (gest) {
-      html += '<h3>Gestionar</h3><div class="filtros"><label>Asignar a<select id="dd-asig">' + opciones(asig.map(function (a) { return [a.id, a.nombre || a.usuario]; }), d.asignado_id, 'Sin asignar') + '</select></label>' +
+      pGestion += '<div class="filtros"><label>Asignar a<select id="dd-asig">' + opciones(asig.map(function (a) { return [a.id, a.nombre || a.usuario]; }), d.asignado_id, 'Sin asignar') + '</select></label>' +
         '<label>Nuevo estado<select id="dd-est">' + opciones(Object.keys(ESTADO_DER).map(function (k) { return [k, ESTADO_DER[k]]; }), d.estado) + '</select></label><label>Nota (opcional)<input id="dd-nota" maxlength="300"></label></div><div id="dd-msg"></div>' +
-        '<div class="row"><button class="btn" id="dd-guardar">Guardar cambios</button><button class="btn sec" id="dd-cerrar">Cerrar ventana</button></div>';
-    } else html += '<div class="row"><button class="btn sec" id="dd-cerrar">Cerrar ventana</button></div>';
+        '<div class="row"><button class="btn" id="dd-guardar">Guardar cambios</button></div>';
+    } else pGestion = '<div class="nota">No tienes permiso para gestionar solicitudes.</div>';
+    var pestanas = (web ? [['atender', 'Atender', pAtender]] : []).concat([['gestionar', 'Gestionar', pGestion], ['historial', 'Historial', pHistorial]]);
+    var inicial = pestanas[0][0];
+    html += '<div class="tabs" role="tablist" style="margin-top:12px">' + pestanas.map(function (t) { return '<button class="tab" role="tab" type="button" data-pt="' + t[0] + '" aria-selected="' + (t[0] === inicial) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+      pestanas.map(function (t) { return '<div class="pestana" role="tabpanel" data-pp="' + t[0] + '"' + (t[0] === inicial ? '' : ' hidden') + '>' + t[2] + '</div>'; }).join('') +
+      '<div class="row" style="margin-top:12px"><button class="btn sec" id="dd-cerrar">Cerrar ventana</button></div>';
     var m = modal('Solicitud #' + d.id, html, true);
     m.querySelector('#dd-cerrar').addEventListener('click', m.cerrar);
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pt]'), function (bt) {
+      bt.addEventListener('click', function () {
+        var quiero = bt.getAttribute('data-pt');
+        Array.prototype.forEach.call(m.querySelectorAll('[data-pt]'), function (x) { x.setAttribute('aria-selected', String(x === bt)); });
+        Array.prototype.forEach.call(m.querySelectorAll('[data-pp]'), function (x) { x.hidden = x.getAttribute('data-pp') !== quiero; });
+        var c = m.querySelector('#dd-hilo'); if (quiero === 'atender' && c) c.scrollTop = c.scrollHeight;
+      });
+    });
     function reabrir() { m.cerrar(); detalleDerivacion(id); if (seccion === 'seguimiento') listarDer(); }
     function accion(btn, ruta, cuerpo, destinoMsg) {
       if (!btn) return;
