@@ -312,6 +312,14 @@ class TestMejorasAsistente(BaseTest):
         self.assertIn("Menos vendidos", interno.responder(self.adm, "más vendidos")["sugerencias"])
         self.assertIn("no tiene permiso", interno.responder(ctx("atencion", 3), "menos vendidos")["respuesta"])
 
+    def test_graficos_llevan_a_reportes_y_no_a_registrar_una_venta(self):
+        for frase in ("graficos de venta", "gráficas de ventas", "estadísticas", "quiero ver la evolución de las ventas", "ventas por día"):
+            r = interno.responder(self.adm, frase)
+            self.assertIn("Reportes", r["respuesta"], frase)
+            self.assertNotIn("Nueva venta", r["respuesta"], frase)
+            self.assertEqual(r["ir"]["seccion"], "reportes", frase)
+        self.assertIn("no tiene permiso", interno.responder(ctx("atencion", 3), "graficos de venta")["respuesta"])
+
     def test_avisos_al_abrir(self):
         erp.cerrar_caja(1, self.u, 10000)
         erp.ajustar_stock(1, self.u, self.sham["id"], 0, "prueba")

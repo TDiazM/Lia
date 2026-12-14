@@ -859,6 +859,14 @@ def responder(c, mensaje: str) -> dict:
     if re.search(r"\bpedidos?\b", t) and re.search(r"\b(?:web|tienda|pendientes?|nuevos?|por preparar|por atender|hay|llegaron|entraron|ver|mostrar|muestra)\b", t) and not re.search(r"\bcomo\b", t):
         return _pedidos_web(c)
 
+    # Gráficos y estadísticas: están en «Reportes» (aquí solo se adelanta lo básico)
+    if re.search(r"\bgrafic\w*|\bestadistic\w*|\btendencias?\b|\bevolucion\b|\bdashboard\b|\bcurva de ventas\b|\bventas por (?:dia|mes|semana|vendedor|metodo)\b", t):
+        if not _tiene(c, "reportes.ver"):
+            return _r("Tu usuario no tiene permiso para ver los reportes. Si lo necesitas, pídeselo a quien administra tu empresa.")
+        return _r("Los gráficos de ventas (por día, por método de pago y por vendedor) están en la pantalla «Reportes»: elige las fechas y toca «Generar reporte». "
+                  "Desde aquí te puedo adelantar lo básico:",
+                  ir={"seccion": "reportes", "etiqueta": "Abrir Reportes"}, sugerencias=[x for x in ("Resumen de hoy", "Más vendidos", "Menos vendidos") if x == "Menos vendidos" or x in _menu(c)])
+
     # Ayuda de uso («cómo…», «quiero…», exportar, trabajadores…)
     if re.search(r"\b(?:como|donde|que hago|ayuda|pasos|quiero|necesito|puedo|puedes|podria|se puede|me ayudas)\b|\b(?:excel|pdf|csv|exportar|descargar|trabajador(?:es)?|usuarios?)\b", t):
         r = _ayuda(c, t)
