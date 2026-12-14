@@ -94,6 +94,7 @@ if os.path.exists(kw_path):
 
 PALABRAS_VACIAS = {
     "para", "los", "las", "con", "del", "una", "uno", "unos", "unas", "por", "que",
+    "de", "la", "el", "en", "un", "y", "al", "es", "lo", "me", "recomendacion", "recomiendas", "recomiendan", "recomienda", "sugerencia",
     "quiero", "busco", "necesito", "hola", "favor", "algo", "mi", "mis", "tu", "sus",
     # relleno en inglés («i want wash the car»): se ignora para que no se «corrija» a una palabra del catálogo
     "i", "want", "the", "to", "my", "for", "with", "and", "need", "please", "some", "you", "have", "do", "can", "looking",
@@ -285,12 +286,15 @@ def _vocabulario(catalogo) -> list:
     """Palabras que aparecen en el catálogo (y en los grupos de sinónimos); sirve para corregir errores de tipeo."""
     clave = (id(catalogo), len(catalogo))
     if _vocab_cache.get("clave") != clave:
-        palabras = set()
+        palabras, frec = set(), {}
         for prod in catalogo:
-            palabras.update(w for w in re.findall(r"\w+", prod["nombre_n"]) if len(w) >= 4 and w not in NO_PRODUCTO)
+            for w in set(re.findall(r"\w+", prod["nombre_n"])):
+                if len(w) >= 4 and w not in NO_PRODUCTO:
+                    palabras.add(w)
+                    frec[w] = frec.get(w, 0) + 1
         for grupo in grupos_sinonimos:
             palabras.update(w for w in grupo if len(w) >= 4)
-        _vocab_cache["clave"], _vocab_cache["palabras"] = clave, sorted(palabras)
+        _vocab_cache["clave"], _vocab_cache["palabras"], _vocab_cache["frec"] = clave, sorted(palabras), frec
     return _vocab_cache["palabras"]
 
 
@@ -309,8 +313,13 @@ def corregir_terminos(originales: list, catalogo) -> dict:
     for t in originales:
         if len(t) < 4 or t.isdigit() or t in vocab_set or any(_equivalentes(t, v) for v in vocab if v[0] == t[0]):
             continue
-        cerca = difflib.get_close_matches(t, [v for v in vocab if _inicio_parecido(t[0], v[0])], n=1, cutoff=0.74 if len(t) <= 5 else 0.78)
-        if cerca:                                           # la primera letra solo puede cambiar por una que suena igual
+        cerca = difflib.get_close_matches(t, [v for v in vocab if _inicio_parecido(t[0], v[0])], n=5, cutoff=0.74 if len(t) <= 5 else 0.78)
+        if cerca:
+            # a igual parecido gana la palabra más usada en el catálogo («sera» -> «cera», no «seal»)
+            frec = _vocab_cache.get("frec", {})
+            mejor = difflib.SequenceMatcher(None, t, cerca[0]).ratio()
+            cerca = [max((c for c in cerca if abs(difflib.SequenceMatcher(None, t, c).ratio() - mejor) < 0.005),
+                         key=lambda c: frec.get(c, 0))]                                           # la primera letra solo puede cambiar por una que suena igual
             fix[t] = cerca[0]
     return fix
 

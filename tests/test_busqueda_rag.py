@@ -60,6 +60,12 @@ class TestBusquedaRecuperacion(unittest.TestCase):
         self.assertEqual(self.app.correcciones_de("i want wash the car"), {})
         self.assertEqual(self.app.correcciones_de("want"), {})
 
+    def test_ante_dos_correcciones_igual_de_parecidas_gana_la_mas_usada(self):
+        # «sera» se parece igual a «cera» y a «seal»; en el catálogo «cera» aparece en muchos más productos
+        extra = CATALOGO + [_p(9, "Sonax Xtreme Spray+seal", "sellador", precio=16990)]
+        self.app.cargar_catalogo = lambda empresa_id=1: extra
+        self.assertEqual(self.app.correcciones_de("recomendación de sera"), {"sera": "cera"})
+
     def test_los_tipeos_normales_se_siguen_corrigiendo(self):
         self.assertEqual(self.app.correcciones_de("shanpoo"), {"shanpoo": "shampoo"})
 
