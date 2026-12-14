@@ -94,6 +94,8 @@ if os.path.exists(kw_path):
 PALABRAS_VACIAS = {
     "para", "los", "las", "con", "del", "una", "uno", "unos", "unas", "por", "que",
     "quiero", "busco", "necesito", "hola", "favor", "algo", "mi", "mis", "tu", "sus",
+    # relleno en inglés («i want wash the car»): se ignora para que no se «corrija» a una palabra del catálogo
+    "i", "want", "the", "to", "my", "for", "with", "and", "need", "please", "some", "you", "have", "do", "can", "looking",
 }
 # Palabras corrientes que nunca son un producto («ahora», «hoy», «gracias»…). No se buscan ni se usan para corregir errores de tipeo:
 # así «ahoira» no se convierte en «ahora» y trae productos que solo mencionan esa palabra en su descripción.
@@ -291,6 +293,14 @@ def _vocabulario(catalogo) -> list:
     return _vocab_cache["palabras"]
 
 
+_SUENAN_IGUAL = ({"s", "c", "z"}, {"b", "v"}, {"k", "c", "q"}, {"g", "j"}, {"y", "l"}, {"h", "j"})
+
+
+def _inicio_parecido(a: str, b: str) -> bool:
+    """Un tipeo puede cambiar la primera letra solo por otra que suena igual («sera» -> «cera»); «want» no pasa a «anti»."""
+    return a == b or any(a in g and b in g for g in _SUENAN_IGUAL)
+
+
 def corregir_terminos(originales: list, catalogo) -> dict:
     """Para cada palabra que no existe en el catálogo, busca la más parecida («aseite» -> «aceite»). Devuelve {escrita: corregida}."""
     vocab, vocab_set, fix = _vocabulario(catalogo), None, {}
@@ -298,8 +308,8 @@ def corregir_terminos(originales: list, catalogo) -> dict:
     for t in originales:
         if len(t) < 4 or t.isdigit() or t in vocab_set or any(_equivalentes(t, v) for v in vocab if v[0] == t[0]):
             continue
-        cerca = difflib.get_close_matches(t, vocab, n=1, cutoff=0.74 if len(t) <= 5 else 0.78)
-        if cerca:
+        cerca = difflib.get_close_matches(t, [v for v in vocab if _inicio_parecido(t[0], v[0])], n=1, cutoff=0.74 if len(t) <= 5 else 0.78)
+        if cerca:                                           # la primera letra solo puede cambiar por una que suena igual
             fix[t] = cerca[0]
     return fix
 

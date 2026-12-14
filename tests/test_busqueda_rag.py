@@ -55,6 +55,14 @@ class TestBusquedaRecuperacion(unittest.TestCase):
         self.assertLessEqual(len(h[0]["descripcion"]), 300)
         self.assertEqual(set(h[0]), {"id", "nombre", "precio", "stock", "marca", "categoria", "descripcion"})
 
+    def test_relleno_en_ingles_no_se_corrige_a_otra_palabra(self):
+        # «i want wash the car» llegó a mostrar «Entendí «anti»»: «want» se parecía a «anti»
+        self.assertEqual(self.app.correcciones_de("i want wash the car"), {})
+        self.assertEqual(self.app.correcciones_de("want"), {})
+
+    def test_los_tipeos_normales_se_siguen_corrigiendo(self):
+        self.assertEqual(self.app.correcciones_de("shanpoo"), {"shanpoo": "shampoo"})
+
 
 if __name__ == "__main__":
     unittest.main()
