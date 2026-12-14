@@ -1,0 +1,8 @@
+[Unit]
+Description=Respaldo diario de la base de datos de Lia
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/home/ubuntu/Lia/deploy/respaldo_pg.sh

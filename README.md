@@ -75,12 +75,14 @@ Simulación interactiva e independiente del chatbot (carpeta `totem/`, HTML/CSS/
 | Ruta | Qué es |
 |---|---|
 | `/totem/totem.html` | Pantalla del cliente (formato vertical 9:16): bienvenida → catálogo → carrito → resumen → envío a bodega → seguimiento → ticket |
-| `/totem/bodega.html` | Panel del trabajador: cambia el estado (1 Recibido, 2 En preparación, 3 Listo, 4 Entregado) |
+| `/bodega` (o `/totem/bodega.html`) | Panel del trabajador: cambia el estado (1 Recibido, 2 En preparación, 3 Listo, 4 Entregado). **Exige iniciar sesión** con el permiso «pedidos.ver»; cada empresa ve solo sus pedidos |
 | `POST /api/ticket` | Genera el ticket en PDF (ReportLab, 80 mm). Si el servidor no responde, el tótem imprime con `window.print()` |
 
 - En `index.html` → opción 3 → **Ver demo del tótem / Ver panel de bodega / Ver ambas pantallas** (ventana "Modo demostración" con las dos pantallas lado a lado).
-- Sincronización tótem ↔ bodega: `localStorage` + `BroadcastChannel` (mismo navegador y origen; sin backend ni base de datos). Los pedidos parten en #104. "Reiniciar demo" limpia todo.
-- Productos y marca ("Lumina") son datos de ejemplo en `totem/catalogo.js`. No hay pagos reales.
+- En `index.html` la demo incrustada (`?embed=1`) funciona solo en el navegador (`localStorage` + `BroadcastChannel`), sin tocar el servidor. Los pedidos parten en #104. "Reiniciar demo" limpia todo.
+- Con servidor, el tótem crea el pedido sin sesión (`POST /api/pedidos`) y recibe una clave secreta que guarda en su navegador; solo con esa clave consulta el estado de **su** pedido (`POST /api/pedidos/consulta`). Listar, cambiar estado y reiniciar pedidos exige sesión y permiso (`GET /api/pedidos`, `POST /api/pedidos/{n}/estado`, `POST /api/pedidos/reiniciar`).
+- **Catálogo real:** con servidor, el tótem muestra los productos, precios y stock del inventario de la empresa (`/api/tienda/productos`; otra empresa con `?empresa=codigo`). Guarda una copia en el navegador: si el servidor no responde sigue mostrando el último catálogo conocido con un aviso («hace N min»); sin servidor y sin copia dice que no pudo cargar y no inventa productos. Los productos agotados no se pueden agregar y no se puede pedir más de lo que hay. Los productos de ejemplo («Lumina») solo se usan en la demostración (`?embed=1` o archivo abierto directo).
+- El servidor **rehace el pedido con sus datos** si la empresa tiene catálogo real: el precio sale de la base (no del navegador), exige stock (si no alcanza responde 409 con el motivo y el tótem actualiza su carrito) y no descuenta el stock: la venta se registra al retirar y pagar. No hay pagos en línea.
 - La lógica del tótem no comparte código con `/api/chat` ni con `widget.js`.
 
 ## Plataforma y base de datos
@@ -157,6 +159,13 @@ anulación con motivo, sin sobreventa), Gestión de caja (apertura, ingresos/egr
 Seguimiento de solicitudes (Pendiente → En atención → Contactada → Cerrada), Reportes con gráficos y exportación, Clientes, Usuarios y Configuración.
 Montos en CLP y hora de Chile (`America/Santiago`).
 
+### Cómo está armado `panel.html`
+`panel.html` es solo la estructura de la página. Los estilos están en `panel_assets/panel.css` y el código en `panel_assets/js/`, un archivo por sección
+(`10-inicio.js`, `40-ventas.js`, `50-caja.js`, …). Se cargan en orden numérico y comparten el mismo ámbito, así que **el orden importa**:
+`00-base.js` (utilidades y ventanas) va primero y `999-iniciar.js` (arranque) al final. Para tocar una sección, edita solo su archivo.
+El servidor los entrega en `/panel-assets/…` con un número de versión que cambia solo cuando editas algo, así el navegador nunca queda con una copia vieja.
+`tests/test_panel_archivos.py` comprueba que no falte ni sobre ningún archivo y que cada uno sea JavaScript válido.
+
 ### Reglas de negocio adoptadas (cámbialas si no coinciden)
 - El saldo esperado de caja = monto inicial + ventas en **efectivo** + ingresos − egresos. Débito, crédito y transferencia se informan aparte.
 - Por defecto se exige caja abierta para vender (configurable por empresa). Una sola caja abierta por empresa.
@@ -214,11 +223,55 @@ python migrar_a_postgres.py            # copia data/plataforma.db a PostgreSQL y
 
 El archivo anterior no se modifica. Después de comprobar que todo funciona puedes guardarlo como respaldo.
 
-### Respaldos
+### Respaldo diario y cómo restaurar
+
+Carpeta `deploy/`: `respaldo_pg.sh` (respaldo), `restaurar_pg.sh` (restaurar), `instalar_respaldo.sh` (lo deja programado todos los días a las 03:30 con systemd).
+
+- El respaldo es un archivo comprimido (`pg_dump -Fc`) en `/var/backups/lia/lia_AAAA-MM-DD_HHMMSS.dump`, legible solo por root. Antes de darlo por bueno el script comprueba que el archivo se pueda leer y traiga las tablas.
+- Rotación: borra los respaldos de más de 14 días (`LIA_RETENCION_DIAS`) y siempre deja los 3 más recientes. Carpeta cambiable con `LIA_RESPALDOS`.
+- Toma `DATABASE_URL` del entorno o de `/etc/lia.env` (solo esa línea). La contraseña nunca se imprime.
+
+Instalar (una vez): `sudo bash deploy/instalar_respaldo.sh`. Probarlo ya: `sudo systemctl start lia-respaldo.service` y luego `sudo ls -lh /var/backups/lia`.
+
+Restaurar **primero en una base de prueba** (no toca la real):
 
 ```bash
-pg_dump -U lia -h localhost lia > respaldo_$(date +%F).sql
+sudo -u postgres createdb -O lia lia_prueba
+sudo bash deploy/restaurar_pg.sh /var/backups/lia/ARCHIVO.dump postgresql://lia:CLAVE@localhost/lia_prueba
 ```
+
+Restaurar sobre la base real (emergencia): `sudo systemctl stop lia`, luego `restaurar_pg.sh ARCHIVO.dump URL_REAL --sobre-produccion`, y `sudo systemctl start lia`. Sin esa bandera el script se niega a pisar la base en uso.
+
+Respaldo manual puntual antes de actualizar: `python respaldo.py` (guarda en `respaldos/`).
+
+## Cotizaciones del chat: envío por correo, vigencia y seguimiento
+
+- **Enviar por correo desde el chat:** el cliente escribe «envíame la cotización por correo» (con su dirección en la misma frase o cuando el chat la pide). Solo funciona si el correo de salida está configurado (`PITS_SMTP_*`); si no, el chat ofrece descargar el PDF o hablar con una persona. El correo lleva el PDF adjunto y un texto fijo (el cliente no puede escribir texto libre en él). El chat nunca repite la dirección completa (`an***@correo.cl`).
+- **Límites:** 3 por hora por sesión, 3 por día por dirección (nadie puede llenar de correos a un tercero), 10 por hora por IP y 150 por día por empresa. La dirección se valida (formato, largo, una sola dirección) y se guarda en la cotización solo si el envío resultó, para su seguimiento.
+- **Vigencia del PDF:** los tickets se borran a las 24 h; los PDF de cotización duran `cotizacion_dias` (config.json) o `LIA_COTIZACION_DIAS`, por defecto 7 días (entre 1 y 365). La cotización guardada (productos y total) no se borra; el panel marca «Vencido» si el PDF ya no está.
+- **Seguimiento** (Panel → Chatbot → «Cotizaciones por seguir»): lista las cotizaciones sin cerrar con más de N días (selector de 1 a 30; por defecto 2). Se marcan como contactada, vendida o descartada, con nota. El aviso «posible venta» indica que, después de cotizar, la empresa vendió alguno de esos productos: es una pista, la decide la persona. Si el cliente dejó su correo, un botón envía **un solo recordatorio** con texto fijo. Permiso nuevo: `cotizaciones.gestionar` (administrador de empresa y personal de atención). Cada empresa ve solo lo suyo.
+- **Preguntas sin respuesta** (Panel → Chatbot): lo que los clientes buscaron y no se encontró, agrupado y por empresa (ya existía; ahora con pruebas).
+- Propuestas (no implementadas) de pago en línea y de chatbot con IA: `docs/propuestas_pago_y_ia.md`.
+
+## Seguridad (resumen verificado por pruebas, `tests/test_seguridad.py`)
+
+| Qué | Cómo |
+|---|---|
+| Pedidos del tótem | Ver, cambiar estado y reiniciar exigen sesión y permiso; el administrador general no los ve (privacidad). Cada empresa ve solo los suyos. |
+| Clave por pedido | El tótem recibe una clave al crear el pedido; en la base solo queda su hash. Sin la clave no se puede consultar ese pedido. |
+| Límites de frecuencia | Chat: 20/min por sesión y 90/min por IP. Pedidos del tótem y tickets: por IP. Carrito: 120/min por sesión. |
+| IP real detrás de un proxy | `X-Forwarded-For` se ignora salvo que la conexión venga de un proxy declarado en `LIA_PROXIES_CONFIABLES` (IPs o rangos separados por coma). Así nadie puede esquivar el límite inventando una IP. |
+| CORS | Solo los dominios de `LIA_ORIGENES` (coma) o de `origenes_permitidos` en `config.json`. En producción (`LIA_ENTORNO=produccion` o con `DATABASE_URL`) el comodín `*` se ignora. Ejemplo: `LIA_ORIGENES=https://tienda.cl,https://www.tienda.cl`. |
+| Sesiones del chat | Identificador de 24 a 64 caracteres generado con `crypto.getRandomValues`; los cortos se rechazan. |
+| PDF | Nombre aleatorio de 128 bits (`Cotizacion_<32 hex>.pdf`), sin datos de la sesión; se borran a las 24 h. |
+
+## Sesiones del chat en la base de datos
+
+El carrito y el hilo de la conversación se guardan en la tabla `sesiones_chat` (módulo `sesiones_chat.py`): si el servicio se reinicia, el cliente conserva su carrito. Vencen solas a las 2 horas sin actividad (`sesion_chat_horas` en `config.json` o `LIA_SESION_HORAS`), se limpian cada minuto y hay un tope de 5000. Se usa una copia en memoria para ir rápido: está pensado para **un solo proceso** del servicio (como el actual). Lo temporal (tarjetas de un mensaje) no se guarda.
+
+## Versiones de las librerías
+
+`requirements.txt` fija rangos probados. Para dejar las versiones **exactas** de tu servidor: `python congelar_versiones.py` (corre las pruebas y, solo si pasan, escribe `requirements.lock`; instalar con `pip install -r requirements.lock`).
 
 ## Atención en vivo (hablar con una persona en el mismo chat)
 
@@ -245,3 +298,17 @@ sesión; el trabajador solo ve solicitudes de su empresa y solo responde quien l
 consultas públicas tienen límite de frecuencia (40 por minuto por IP y sesión).
 
 Antes de actualizar una base con datos: `python respaldo.py` (copia de SQLite, o `pg_dump` si existe `DATABASE_URL`) y se guarda en `respaldos/`.
+
+## Registro de errores y aviso por correo
+Si algo falla en el servidor, `errores.py` guarda **solo datos técnicos**: tipo de error, ruta sin números ni códigos (`/api/pdf/{id}.pdf`), método, archivo y línea, y hora.
+**No guarda** mensajes del error, contenido enviado, cabeceras, IP, correos ni nombres de usuario. Se conserva 30 días. El administrador general lo ve en el panel (Canales → «Errores del sistema»).
+Para recibir un correo cuando ocurra un error nuevo, define `LIA_ALERTA_CORREO=tu@correo.cl` (usa el mismo correo de envío ya configurado con `PITS_SMTP_*`);
+se avisa una vez por tipo de error cada hora y como máximo 10 correos por hora. Sin esa variable solo se registra. Ver `tests/test_errores.py`.
+
+## Pruebas automáticas en GitHub
+`.github/workflows/tests.yml` corre todas las pruebas con PostgreSQL real en cada `push` y en cada pull request a `main` (pestaña **Actions** del repositorio).
+Nota: esta configuración se escribió y se revisó, pero no pudo ejecutarse desde el entorno de desarrollo; la primera ejecución en GitHub es la prueba definitiva.
+
+## Imágenes: optimizar sin perder los originales
+`python optimizar_imagenes.py` crea copias más livianas en `imagenes_optimizadas/` (misma estructura de carpetas, máximo 1600 px) y **no toca los originales**; si una copia no resulta más liviana, no se guarda.
+Opciones: `--max`, `--calidad`, `--solo-ver`. Tú decides qué copias usar en `img/productos/`. Ver `tests/test_imagenes.py`.

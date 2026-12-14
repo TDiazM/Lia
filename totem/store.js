@@ -8,6 +8,12 @@
  *  - SIN SERVIDOR (archivo abierto directo, o servidor caído): el estado vive en localStorage y cada cambio
  *    se avisa por BroadcastChannel y por el evento "storage", como en la demo original.
  * El localStorage sigue actuando como caché local en ambos modos.
+ *
+ * Seguridad (el servidor ya no entrega la lista de pedidos a cualquiera):
+ *  - TÓTEM: crea pedidos sin sesión y el servidor le devuelve una clave secreta por pedido; con ella (y solo con ella)
+ *    consulta el estado de SU pedido (POST /api/pedidos/consulta). No puede ver ni cambiar los de otros.
+ *  - BODEGA: exige iniciar sesión con permiso de pedidos; lista y cambia estados con su sesión.
+ *  - DEMO incrustada en la página principal (?embed=1): trabaja solo con datos locales del navegador, sin tocar el servidor.
  * No usa el chatbot.
  */
 (function (g) {
@@ -27,6 +33,16 @@
   ];
 
   var API = '../api/pedidos';   // relativo: funciona en /totem, /bodega y /totem/*.html
+  var EMPRESA = (/[?&]empresa=([a-z0-9_-]{1,40})/.exec((g.location && g.location.search) || '') || [])[1] || 'pits';
+  var EMBED = /[?&]embed=1/.test((g.location && g.location.search) || '');          // demo incrustada: solo datos locales
+  var ES_BODEGA = /bodega/.test((g.location && g.location.pathname) || '');
+  var CLAVES = 'pits_totem_claves_v1';                                              // número de pedido -> clave secreta (solo de este tótem)
+  function claves() { try { return JSON.parse(g.localStorage.getItem(CLAVES)) || {}; } catch (e) { return {}; } }
+  function guardarClave(id, t) {
+    var c = claves(); c[id] = t;
+    var ids = Object.keys(c); if (ids.length > 60) { ids.sort(function (a, b) { return a - b; }); delete c[ids[0]]; }
+    try { g.localStorage.setItem(CLAVES, JSON.stringify(c)); } catch (e) {}
+  }
   var SONDEO_MS = 2500;
   var epoca = 0;                // sube con cada escritura: descarta sondeos que quedaron viejos
   var enVuelo = 0;              // escrituras al servidor en curso
@@ -79,7 +95,7 @@
   });
 
   /* ---------- servidor (opcional) ---------- */
-  function hayServidor() { return !!(g.fetch && g.location && /^https?:$/.test(g.location.protocol)); }
+  function hayServidor() { return !EMBED && !!(g.fetch && g.location && /^https?:$/.test(g.location.protocol)); }
 
   function pedir(metodo, url, cuerpo, ms) {
     return new Promise(function (resolve, reject) {
@@ -89,7 +105,12 @@
       if (cuerpo) { op.headers = { 'Content-Type': 'application/json' }; op.body = JSON.stringify(cuerpo); }
       g.fetch(url, op).then(function (r) {
         clearTimeout(t);
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (r.status === 401 && ES_BODEGA) { g.location.href = '/login?volver=' + encodeURIComponent('/bodega'); }   // la sesión venció
+        if (!r.ok) {          // se conserva el motivo que explica el servidor (por ejemplo «ya no hay stock»)
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            var e = new Error(typeof j.detail === 'string' ? j.detail : 'HTTP ' + r.status); e.status = r.status; throw e;
+          });
+        }
         return r.json();
       }).then(resolve, function (e) { clearTimeout(t); reject(e); });
     });
@@ -108,8 +129,23 @@
 
   function firma(lista) { return JSON.stringify(lista.map(function (p) { return [p.id, p.estado]; })); }
 
+  function sondearPropios() {
+    // Tótem: solo pregunta por SUS pedidos que aún no se entregan, con la clave de cada uno.
+    var d = leer(), c = claves(), pendientes = d.pedidos.filter(function (p) { return !p.local && p.estado < 3 && c[p.id]; });
+    pendientes.forEach(function (p) {
+      pedir('POST', API + '/consulta', { numero: p.id, token: c[p.id] }, 3000).then(function (r) {
+        if (!r || typeof r.estado !== 'number') return;
+        var dd = leer();
+        for (var i = 0; i < dd.pedidos.length; i++) {
+          if (dd.pedidos[i].id === p.id && dd.pedidos[i].estado !== r.estado) { dd.pedidos[i].estado = r.estado; dd.pedidos[i].hist = r.hist || dd.pedidos[i].hist; escribir(dd); break; }
+        }
+      }, function () { /* sin servidor o pedido no encontrado: se sigue con el estado local */ });
+    });
+  }
+
   function sondear() {
     if (!hayServidor() || enVuelo > 0) return;
+    if (!ES_BODEGA) { sondearPropios(); return; }
     var e0 = epoca;
     pedir('GET', API, null, 3000).then(function (r) {
       if (e0 !== epoca || enVuelo > 0) return;           // hubo un cambio mientras llegaba la respuesta
@@ -149,14 +185,18 @@
         return { id: it.id, nombre: it.nombre, precio: it.precio, cant: it.cant };
       });
       if (!hayServidor()) return Promise.resolve(crearLocal(copia, total));
-      return escritura(pedir('POST', API, { items: copia }, 4000)).then(function (p) {
+      return escritura(pedir('POST', API + '?empresa=' + encodeURIComponent(EMPRESA), { items: copia }, 4000)).then(function (p) {
         var d = leer(), n = normalizar(p);
+        if (p.token) guardarClave(n.id, p.token);
         d.pedidos = d.pedidos.filter(function (x) { return x.id !== n.id; });
         d.pedidos.push(n);
         if (d.pedidos.length > MAX_PEDIDOS) d.pedidos.splice(0, d.pedidos.length - MAX_PEDIDOS);
         escribir(d);
         return n;
-      }, function () { return crearLocal(copia, total); });   // servidor caído: se sigue en modo local
+      }, function (e) {
+        if (e && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) throw e;   // el servidor respondió que NO (sin stock, producto retirado): no se guarda en local
+        return crearLocal(copia, total);                                                                // servidor caído: se sigue en modo local
+      });
     },
     cambiarEstado: function (id, estado) {
       if (estado < 0 || estado > 3) return null;

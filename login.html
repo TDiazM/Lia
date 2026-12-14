@@ -97,6 +97,7 @@
     if (v === '/admin' && rol === 'admin') return v;
     if (v === '/cliente') return v;          // el administrador también puede abrir /cliente
     if (v === '/panel') return v;            // el panel de gestión sirve a todos los roles
+    if (v === '/bodega') return v;           // pantalla de bodega del tótem (exige permiso de pedidos)
     if (rol === 'admin') return '/admin';
     return rol === 'cliente' ? '/cliente' : '/panel';   // vendedor y atención solo usan el panel de gestión
   }

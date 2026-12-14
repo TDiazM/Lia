@@ -8,8 +8,8 @@ Este módulo NO cambia el comportamiento del chatbot ni del tótem: si algo fall
 el chat y los pedidos siguen funcionando (los registros se hacen con "intentar y seguir").
 
 Rutas que registra (ver registrar_rutas):
-  Públicas, para el tótem y la bodega:   POST /api/pedidos · GET /api/pedidos
-                                          POST /api/pedidos/{numero}/estado · POST /api/pedidos/reiniciar
+  Públicas, solo para el tótem:           POST /api/pedidos (crea y devuelve una clave secreta) · POST /api/pedidos/consulta (solo SU pedido)
+  Con sesión y permiso (rutas_panel.py):  GET /api/pedidos · POST /api/pedidos/{numero}/estado · POST /api/pedidos/reiniciar
   Públicas, formulario de la página:      POST /api/contacto
   Panel CLIENTE (rol cliente o admin):    /api/cliente/resumen | cotizaciones | pedidos | conversaciones
                                           | conversaciones/{id} | catalogo
@@ -18,7 +18,10 @@ Rutas que registra (ver registrar_rutas):
 
 Los paneles exigen iniciar sesión (usuario y contraseña, ver auth.py y crear_usuario.py).
 """
+import hashlib
+import hmac
 import json
+import secrets
 import os
 import re
 import smtplib
@@ -30,6 +33,7 @@ from datetime import datetime, timedelta
 from typing import List
 
 import auth
+import base
 import db
 import migraciones
 from fastapi import HTTPException, Request
@@ -147,15 +151,22 @@ def registrar_intercambio(canal: str, sesion: str, texto_cliente: str, texto_bot
         )
 
 
-def registrar_cotizacion(canal: str, sesion: str, archivo: str, carrito: list, empresa_id: int = 1):
-    """Guarda una cotización generada (productos y total) para poder verla después."""
+def registrar_cotizacion(canal: str, sesion: str, archivo: str, carrito: list, empresa_id: int = 1) -> int:
+    """Guarda una cotización generada (productos y total) para poder verla después. Devuelve su número."""
     items = [{"id": p.get("id"), "nombre": p.get("nombre"), "precio": int(p.get("precio", 0))} for p in carrito]
     total = sum(i["precio"] for i in items)
     with closing(_con()) as con, con:
-        con.execute(
+        cur = con.execute(
             "INSERT INTO cotizaciones (canal, sesion, archivo, n_items, total, items_json, creada, empresa_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (canal, sesion, archivo, len(items), total, json.dumps(items, ensure_ascii=False), _ahora(), empresa_id),
         )
+        return cur.lastrowid
+
+
+def anotar_envio_cotizacion(cotizacion_id: int, correo: str, estado: str):
+    """Deja anotado a qué correo se envió la cotización (lo escribió el propio cliente para recibirla) y cómo resultó."""
+    with closing(_con()) as con, con:
+        con.execute("UPDATE cotizaciones SET contacto_correo=?, correo_estado=? WHERE id=?", (correo[:150], estado[:60], cotizacion_id))
 
 
 # ---------------------------------------------------------------- pedidos del tótem
@@ -230,8 +241,9 @@ def _enviar_correo(sol_id: int, d: dict):
         print("[plataforma] no se pudo anotar el estado del correo:", type(e).__name__)
 
 
-def enviar_correo(destinos, asunto: str, texto: str) -> str:
+def enviar_correo(destinos, asunto: str, texto: str, adjuntos=None) -> str:
     """Envía un correo de texto a una o varias personas por SMTP (mismas variables PITS_SMTP_*).
+    `adjuntos`: lista opcional de (nombre_de_archivo, bytes) en PDF.
     Devuelve 'enviado', 'no_configurado', 'sin_destino' o 'error: Tipo'. Nunca lanza errores ni expone la contraseña."""
     destinos = [d.strip() for d in (destinos or []) if d and d.strip()]
     if not destinos:
@@ -252,6 +264,8 @@ def enviar_correo(destinos, asunto: str, texto: str) -> str:
                 msg["From"] = usuario
                 msg["To"] = destino
                 msg.set_content(texto)
+                for nombre, datos in (adjuntos or []):
+                    msg.add_attachment(datos, maintype="application", subtype="pdf", filename=_una_linea(nombre, 80))
                 smtp.send_message(msg)
         return "enviado"
     except Exception as e:      # noqa: BLE001
@@ -301,6 +315,22 @@ def listar_solicitudes(limite: int, interes: str = "") -> list:
     return [{k: f[k] for k in f.keys()} for f in filas]
 
 
+def limitar_http(clave: str, maximo: int, ventana: int = 60):
+    """Límite de frecuencia que responde 429 (para las rutas públicas)."""
+    try:
+        base.limitar(clave, maximo, ventana)
+    except base.ErrorNegocio as e:
+        raise HTTPException(status_code=e.status, detail=e.mensaje)
+
+
+MAX_PEDIDOS_TOTEM = 30        # por IP y ventana: un tótem de mesón atiende a muchos clientes desde la misma IP
+
+
+class ConsultaPedidoEntrada(BaseModel):
+    numero: int = Field(..., ge=1, le=10 ** 9)
+    token: str = Field(..., min_length=10, max_length=80)
+
+
 class EstadoEntrada(BaseModel):
     estado: int = Field(..., ge=0, le=3)
 
@@ -321,17 +351,63 @@ def _pedido_dict(fila) -> dict:
     }
 
 
+def _hash_clave(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def validar_con_catalogo(items: list, empresa_id: int) -> list:
+    """Si la empresa tiene catálogo real (productos del ERP), el pedido del tótem se rehace con los datos del servidor:
+    el precio y el nombre salen de la base (nunca del navegador) y se exige que haya stock. No descuenta el stock: la venta
+    se registra en caja cuando el cliente retira y paga. Sin catálogo real (demostración) el pedido pasa como llegó."""
+    import tienda
+    with base.lectura() as c:
+        hay = c.execute("SELECT 1 FROM erp_productos WHERE empresa_id=? AND estado='activo' LIMIT 1", (empresa_id,)).fetchone()
+    if not hay:
+        return items
+    cuenta = {}
+    for it in items:
+        if not str(it["id"]).isdigit():
+            raise HTTPException(status_code=409, detail="Hay productos que ya no están en el catálogo. Actualiza la pantalla e inténtalo de nuevo.")
+        cuenta[int(it["id"])] = cuenta.get(int(it["id"]), 0) + it["cant"]
+    datos = tienda.por_ids(empresa_id, list(cuenta))
+    salida = []
+    for pid, cant in cuenta.items():
+        d = datos.get(pid)
+        if not d or not d["disponible"]:
+            nombre = d["nombre"] if d else "Un producto"
+            raise HTTPException(status_code=409, detail=f"«{nombre}» ya no está disponible.")
+        if cant > d["max"]:
+            raise HTTPException(status_code=409, detail=f"De «{d['nombre']}» solo quedan {d['max']} unidades.")
+        salida.append({"id": str(pid), "nombre": d["nombre"], "precio": d["precio"], "cant": cant})
+    return salida
+
+
 def crear_pedido(data: PedidoEntrada, empresa_id: int = 1) -> dict:
+    """Crea el pedido del tótem. Devuelve además `token`: clave secreta (128 bits) que solo conoce quien lo creó; en la base queda su hash."""
     ahora = _ahora()
-    items = [it.model_dump() for it in data.items]
+    token = secrets.token_urlsafe(16)
+    items = validar_con_catalogo([it.model_dump() for it in data.items], empresa_id)
     total = sum(i["precio"] * i["cant"] for i in items)   # el total siempre se recalcula en el servidor
     hist = [{"estado": 0, "ts": ahora}]
     with closing(_con()) as con, con:
         numero = con.execute(
-            "INSERT INTO pedidos (canal, items_json, total, estado, hist_json, creado, actualizado, empresa_id) VALUES ('totem', ?, ?, 0, ?, ?, ?, ?)",
-            (json.dumps(items, ensure_ascii=False), total, json.dumps(hist), ahora, ahora, empresa_id),
+            "INSERT INTO pedidos (canal, items_json, total, estado, hist_json, creado, actualizado, empresa_id, token_hash) VALUES ('totem', ?, ?, 0, ?, ?, ?, ?, ?)",
+            (json.dumps(items, ensure_ascii=False), total, json.dumps(hist), ahora, ahora, empresa_id, _hash_clave(token)),
         ).lastrowid
-        return _pedido_dict(con.execute("SELECT * FROM pedidos WHERE numero = ?", (numero,)).fetchone())
+        pedido = _pedido_dict(con.execute("SELECT * FROM pedidos WHERE numero = ?", (numero,)).fetchone())
+    pedido["token"] = token
+    return pedido
+
+
+def consultar_pedido(numero: int, token: str) -> dict:
+    """El tótem consulta SU pedido con número + clave. Clave incorrecta y pedido inexistente responden igual (404)."""
+    token = str(token or "")
+    with closing(_con()) as con:
+        fila = con.execute("SELECT * FROM pedidos WHERE numero = ? AND canal = 'totem'", (numero,)).fetchone()
+    esperado = (fila["token_hash"] if fila else "") or ""
+    if not fila or not esperado or not hmac.compare_digest(esperado, _hash_clave(token)):
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    return _pedido_dict(fila)
 
 
 def listar_pedidos_activos(limite: int = 50, empresa_id: int = 1) -> list:
@@ -450,12 +526,18 @@ def resumen_admin() -> dict:
     }
 
 
+def pdf_disponible(archivo) -> bool:
+    """El PDF se borra pasado el tiempo configurado (cotizacion_dias); la cotización en sí queda guardada."""
+    return bool(archivo) and os.path.isfile(os.path.join(base.BASE_DIR, "cotizaciones", os.path.basename(str(archivo))))
+
+
 def listar_cotizaciones(limite: int, empresa_id: int = 1) -> list:
     with closing(_con()) as con:
         filas = con.execute("SELECT * FROM cotizaciones WHERE empresa_id=? ORDER BY id DESC LIMIT ?", (empresa_id, _limite(limite))).fetchall()
     return [
-        {"id": f["id"], "canal": f["canal"], "archivo": f["archivo"], "n_items": f["n_items"], "total": f["total"],
-         "items": json.loads(f["items_json"]), "creada": f["creada"]}
+        {"id": f["id"], "canal": f["canal"], "archivo": f["archivo"], "pdf_disponible": pdf_disponible(f["archivo"]), "n_items": f["n_items"], "total": f["total"],
+         "items": json.loads(f["items_json"]), "creada": f["creada"], "correo_estado": f["correo_estado"],
+         "seguimiento_estado": f["seguimiento_estado"]}
         for f in filas
     ]
 
@@ -539,20 +621,22 @@ def registrar_rutas(app, catalogo_fn, config: dict, n_sinonimos_fn):
         return {"ok": True}
 
     @app.post("/api/pedidos")
-    def api_crear_pedido(data: PedidoEntrada):
-        return crear_pedido(data)
+    def api_crear_pedido(data: PedidoEntrada, request: Request):
+        """El tótem crea pedidos sin sesión (con límite de frecuencia). Devuelve la clave secreta del pedido."""
+        limitar_http("pedido:" + base.ip_cliente(request), MAX_PEDIDOS_TOTEM, VENTANA_SEG)
+        import empresas
+        emp = empresas.id_por_codigo(request.query_params.get("empresa", "pits"))
+        if emp is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        return crear_pedido(data, emp)
 
-    @app.get("/api/pedidos")
-    def api_listar_pedidos():
-        return {"pedidos": listar_pedidos_activos()}
+    @app.post("/api/pedidos/consulta")
+    def api_consultar_pedido(data: ConsultaPedidoEntrada, request: Request):
+        """El tótem consulta solo SU pedido (número + clave). No hay forma de listar los demás."""
+        limitar_http("consulta:" + base.ip_cliente(request), 240, 60)
+        return consultar_pedido(data.numero, data.token)
 
-    @app.post("/api/pedidos/reiniciar")
-    def api_reiniciar_pedidos():
-        return {"archivados": archivar_pedidos()}
-
-    @app.post("/api/pedidos/{numero}/estado")
-    def api_estado_pedido(numero: int, data: EstadoEntrada):
-        return cambiar_estado_pedido(numero, data.estado)
+    # (listar pedidos, cambiar su estado y reiniciar el tablero exigen sesión y permiso: están en rutas_panel.py)
 
     # --- sesión (inicio de sesión, cierre, quién soy, cambio de contraseña)
     auth.registrar_rutas(app)

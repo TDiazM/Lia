@@ -7,9 +7,12 @@ Todos los módulos nuevos (erp, derivaciones, empresas, reportes) usan este arch
   - ErrorNegocio: error con mensaje para el usuario y código HTTP; las rutas lo convierten en respuesta.
   - auditar(): registro de operaciones importantes (tabla auditoria).
 """
+import ipaddress
 import json
 import os
 import re
+import threading
+import time
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
@@ -188,3 +191,79 @@ def auditar(c, empresa_id, usuario, accion: str, entidad: str = "", entidad_id=N
             ahora_iso(),
         ),
     )
+
+
+# ---------------------------------------------------------------- IP del cliente y límite de frecuencia
+def _redes_confiables() -> list:
+    """Proxies en los que se confía (variable LIA_PROXIES_CONFIABLES: IPs o redes separadas por coma, ej. 127.0.0.1,10.0.0.0/8)."""
+    redes = []
+    for t in os.environ.get("LIA_PROXIES_CONFIABLES", "").split(","):
+        t = t.strip()
+        if not t:
+            continue
+        try:
+            redes.append(ipaddress.ip_network(t, strict=False))
+        except ValueError:
+            pass
+    return redes
+
+
+def _en(redes, ip: str) -> bool:
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(a in r for r in redes)
+
+
+def ip_cliente(request) -> str:
+    """IP real del cliente. Solo se lee X-Forwarded-For cuando la conexión directa viene de un proxy confiable;
+    si no, un cliente podría inventar el encabezado para saltarse los límites de frecuencia."""
+    directa = request.client.host if request is not None and getattr(request, "client", None) else ""
+    redes = _redes_confiables()
+    if not directa or not redes or not _en(redes, directa):
+        return directa or "?"
+    cadena = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    for ip in reversed(cadena):                 # de derecha a izquierda: la primera que no sea uno de nuestros proxies
+        try:
+            ipaddress.ip_address(ip)
+        except ValueError:
+            return directa
+        if not _en(redes, ip):
+            return ip
+    return directa
+
+
+_LIMITES = {}
+_LIMITES_LOCK = threading.Lock()
+
+
+def limitar(clave: str, maximo: int, ventana: int = 60):
+    """Más de `maximo` peticiones con la misma clave en `ventana` segundos -> error 429. Memoria de este proceso."""
+    ahora = time.time()
+    with _LIMITES_LOCK:
+        recientes = [t for t in _LIMITES.get(clave, []) if ahora - t < ventana]
+        if len(recientes) >= maximo:
+            _LIMITES[clave] = recientes
+            raise ErrorNegocio("Demasiadas peticiones. Espera un momento e inténtalo de nuevo.", 429)
+        recientes.append(ahora)
+        _LIMITES[clave] = recientes
+        if len(_LIMITES) > 20000:
+            for k in [k for k, v in _LIMITES.items() if not v or ahora - v[-1] > 3600]:
+                _LIMITES.pop(k, None)
+
+
+# ---------------------------------------------------------------- CORS
+def en_produccion() -> bool:
+    return os.environ.get("LIA_ENTORNO", "").strip().lower() == "produccion" or bool(os.environ.get("DATABASE_URL", "").strip())
+
+
+def origenes_cors(config: dict) -> list:
+    """Orígenes (dominios) autorizados a usar la API desde otras páginas. Variable LIA_ORIGENES (separados por coma) o config.json.
+    En producción el comodín "*" se ignora: solo valen los dominios listados."""
+    env = os.environ.get("LIA_ORIGENES", "").strip()
+    lista = [o.strip().rstrip("/") for o in (env.split(",") if env else (config.get("origenes_permitidos") or [])) if o and o.strip()]
+    if "*" in lista and en_produccion():
+        print("[seguridad] Se ignoró el comodín '*' de CORS en producción: configura LIA_ORIGENES con tus dominios.")
+        lista = [o for o in lista if o != "*"]
+    return lista

@@ -1,7 +1,11 @@
-fastapi
-uvicorn
-reportlab
-pandas
-openpyxl
-tzdata
-psycopg2-binary
+# Rangos probados: cada paquete queda dentro de la línea de versiones con la que se corrieron las pruebas.
+# Para dejar las versiones EXACTAS que usa tu servidor (y que pasan las pruebas allí) ejecuta, ya con el entorno activado:
+#     python congelar_versiones.py
+# Eso crea requirements.lock; con ese archivo se instala igual en cualquier equipo:  pip install -r requirements.lock
+fastapi>=0.110,<1.0
+uvicorn>=0.29,<1.0
+reportlab>=4.0,<6.0
+pandas>=2.0,<4.0
+openpyxl>=3.1,<4.0
+tzdata>=2024.1
+psycopg2-binary>=2.9,<3.0

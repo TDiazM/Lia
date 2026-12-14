@@ -224,3 +224,9 @@ html.embed .pantalla { border-radius: 0; }
 }
 
 .btn-persona { margin-top: 3cqw; min-height: 8cqw; padding: 0 6cqw; font-size: 3.2cqw; border-radius: 4cqw; }
+
+/* Aviso del catálogo (modo demostración o sin conexión) y productos agotados */
+.cat-aviso { margin: 0 3cqw 2cqw; padding: 2cqw 3cqw; border-radius: 2.4cqw; background: #fff4d6; color: #6b4f00; font-size: 2.6cqw; line-height: 1.35; }
+.cat-aviso[hidden] { display: none; }
+.tarjeta.agotado { opacity: .6; }
+.tarjeta.agotado .btn-agregar:disabled { background: #d8d8d0; color: #5a5a52; cursor: not-allowed; }

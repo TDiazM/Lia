@@ -21,11 +21,13 @@ from fastapi.responses import JSONResponse, Response
 import auth
 import compras
 import base
+import cotizaciones
 import db
 import atencion
 import derivaciones
 import empresas
 import erp
+import errores
 import interno
 import permisos
 import plataforma
@@ -85,6 +87,14 @@ def _contexto(request: Request, permiso: str = None, mutar: bool = False, plataf
     if permiso and permiso not in perms:
         raise HTTPException(status_code=403, detail="Tu usuario no tiene permiso para esta operación (o el módulo no está habilitado).")
     return SimpleNamespace(u=u, empresa=emp, emp=emp_id, modulos=emp["modulos"], perms=perms, ip=_ip(request))
+
+
+def tiene_permiso(u: dict, permiso: str) -> bool:
+    """¿Este usuario (ya autenticado) tiene el permiso en su empresa? El administrador general nunca opera dentro de una empresa."""
+    if u.get("rol") == "admin" or u.get("debe_cambiar_clave") or not u.get("empresa_id"):
+        return False
+    emp = empresas.obtener(u["empresa_id"])
+    return bool(emp) and permiso in permisos.efectivos(u, emp["modulos"])
 
 
 def _q(request: Request) -> dict:
@@ -299,6 +309,27 @@ def registrar(app):
         c = _contexto(request, "chatbot.ver")
         return {"cotizaciones": plataforma.listar_cotizaciones(50, c.emp)}
 
+    @app.get(P + "/chatbot/cotizaciones/seguimiento")
+    @api
+    def chatbot_cotizaciones_seguimiento(request: Request):
+        """Cotizaciones sin cerrar con más de N días (por defecto 2): las que conviene contactar."""
+        c = _contexto(request, "chatbot.ver")
+        dias = base.entero(_q(request).get("dias") or cotizaciones.DIAS_POR_DEFECTO, "Días", 0, 365)
+        return cotizaciones.por_seguir(c.emp, dias)
+
+    @app.post(P + "/chatbot/cotizaciones/{cot_id}/seguimiento")
+    @api
+    def chatbot_cotizacion_marcar(cot_id: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "cotizaciones.gestionar", mutar=True)
+        d = _cuerpo(datos)
+        return cotizaciones.marcar(c.emp, c.u, cot_id, str(d.get("estado") or ""), d.get("nota") or "", c.ip)
+
+    @app.post(P + "/chatbot/cotizaciones/{cot_id}/recordatorio")
+    @api
+    def chatbot_cotizacion_recordatorio(cot_id: int, request: Request):
+        c = _contexto(request, "cotizaciones.gestionar", mutar=True)
+        return cotizaciones.enviar_recordatorio(c.emp, c.u, cot_id, c.empresa["nombre"], c.ip)
+
     # ================================================================ proveedores y compras
     @app.get(P + "/proveedores")
     @api
@@ -439,6 +470,29 @@ def registrar(app):
         d = {k: v for k, v in _cuerpo(datos).items() if k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
         cfg = empresas.guardar_config(c.u, c.emp, d, c.ip)
         return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+
+    # ================================================================ pedidos del tótem para la bodega (con sesión y permiso)
+    # Antes eran públicas: cualquiera podía verlos, cambiarlos o borrarlos. Ahora cada empresa ve y gestiona solo los suyos.
+    @app.get("/api/pedidos")
+    @api
+    def bodega_listar(request: Request):
+        c = _contexto(request, "pedidos.ver")
+        return {"pedidos": plataforma.listar_pedidos_activos(50, c.emp)}
+
+    @app.post("/api/pedidos/reiniciar")
+    @api
+    def bodega_reiniciar(request: Request):
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
+        return {"archivados": plataforma.archivar_pedidos(c.emp)}
+
+    @app.post("/api/pedidos/{numero}/estado")
+    @api
+    def bodega_estado(numero: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
+        e = _cuerpo(datos).get("estado")
+        if not isinstance(e, int) or isinstance(e, bool) or not 0 <= e <= 3:
+            raise ErrorNegocio("Estado no válido.")
+        return plataforma.cambiar_estado_pedido(numero, e, c.emp)
 
     # ================================================================ derivaciones (solicitudes a personal)
     @app.get(P + "/derivaciones")
@@ -691,6 +745,13 @@ def registrar(app):
     def plataforma_supervision(request: Request):
         _contexto(request, "plataforma.ver")
         return {"empresas": empresas.supervision()}
+
+    @app.get(P + "/plataforma/errores")
+    @api
+    def plataforma_errores(request: Request):
+        """Errores inesperados del sistema (sin datos personales). Solo el administrador general."""
+        _contexto(request, "plataforma.ver")
+        return errores.resumen(base.entero(_q(request).get("dias") or 7, "Días", 1, 30))
 
     @app.get(P + "/plataforma/atencion")
     @api

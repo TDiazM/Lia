@@ -296,10 +296,11 @@ class TestChatEnVivo(VivoBase):
                 atencion.mensajes_para_cliente(1, malo, 0, "9.9.9.9")
             self.assertEqual(cm.exception.status, 404)
 
-    def test_sesion_antigua_no_silencia_al_bot(self):
-        d = derivaciones.crear(1, "web", "w_abc123", "usuario_solicita_persona")
+    def test_sesion_sin_formato_del_widget_no_silencia_al_bot(self):
+        antigua = "web_" + "c3" * 12                         # formato de otra página (no del widget): no puede leer respuestas
+        d = derivaciones.crear(1, "web", antigua, "usuario_solicita_persona")
         atencion.tomar(1, self.ana, d["id"])
-        r = self.chat("cera", sesion="w_abc123")           # no puede leer respuestas: el bot sigue atendiendo
+        r = self.chat("cera", sesion=antigua)               # el bot sigue atendiendo
         self.assertIn("Cera Premium", r["respuesta"])
 
     def test_solo_el_asignado_puede_responder_y_cerrar(self):

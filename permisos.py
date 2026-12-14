@@ -40,6 +40,7 @@ PERMISOS = {
     "reportes.exportar": "Exportar reportes",
     "chatbot.ver": "Ver conversaciones, historial y estadísticas del chatbot",
     "chatbot.configurar": "Configurar el asistente",
+    "cotizaciones.gestionar": "Dar seguimiento a las cotizaciones del chatbot (marcarlas y enviar un recordatorio)",
     "derivaciones.ver": "Ver las solicitudes derivadas a personal",
     "derivaciones.gestionar": "Atender, asignar y cerrar solicitudes derivadas",
     "usuarios.gestionar": "Administrar los usuarios de la empresa",
@@ -67,10 +68,10 @@ ROL_PERMISOS = {
     "admin": set(PERMISOS_PLATAFORMA) | {"usuarios.gestionar"},       # sin permisos operativos de empresa: privacidad de los clientes
     "cliente": set(PERMISOS),
     "vendedor": {"catalogo.ver", "inventario.ver", "ventas.ver", "ventas.crear", "caja.ver", "caja.operar", "pedidos.ver", "pedidos.gestionar"},
-    "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "derivaciones.ver", "derivaciones.gestionar", "pedidos.ver", "pedidos.gestionar"},
+    "atencion": {"catalogo.ver", "inventario.ver", "chatbot.ver", "cotizaciones.gestionar", "derivaciones.ver", "derivaciones.gestionar", "pedidos.ver", "pedidos.gestionar"},
 }
 
-_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "compras", "ventas", "caja", "reportes", "chatbot", "derivaciones", "pedidos")}
+_ERP = {p for p in PERMISOS if p.split(".")[0] in ("catalogo", "inventario", "compras", "ventas", "caja", "reportes", "chatbot", "cotizaciones", "derivaciones", "pedidos")}
 MODULOS = {
     "erp": {
         "nombre": "ERP con chatbot",
@@ -80,7 +81,7 @@ MODULOS = {
     "chatbot": {
         "nombre": "Chatbot independiente",
         "descripcion": "Chatbot con IA, configuración del asistente, conversaciones, historial, derivación a personal y estadísticas de atención.",
-        "permisos": {"chatbot.ver", "chatbot.configurar", "derivaciones.ver", "derivaciones.gestionar", "reportes.ver", "reportes.exportar", "catalogo.ver"},
+        "permisos": {"chatbot.ver", "chatbot.configurar", "cotizaciones.gestionar", "derivaciones.ver", "derivaciones.gestionar", "reportes.ver", "reportes.exportar", "catalogo.ver"},
     },
     "flujo": {
         "nombre": "Módulo de flujo",

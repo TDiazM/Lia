@@ -227,6 +227,11 @@ def iniciar_vigilante(intervalo: int = 30):
                 revisar_escaladas()
             except Exception as e:  # noqa: BLE001
                 print(f"[atencion] vigilante: {type(e).__name__}")
+                try:
+                    import errores
+                    errores.registrar(e, "tarea:vigilante-atencion", "TAREA")
+                except Exception:  # noqa: BLE001
+                    pass
 
     _vigilante = threading.Thread(target=bucle, name="vigilante-atencion", daemon=True)
     _vigilante.start()

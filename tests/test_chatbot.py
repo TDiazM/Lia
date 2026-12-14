@@ -7,6 +7,8 @@ import derivaciones
 import empresas
 import erp
 
+SES = "ws" + "z" * 24            # los identificadores de sesión tienen mínimo 24 caracteres
+
 
 class TestChatbot(BaseTest):
     def setUp(self):
@@ -34,9 +36,9 @@ class TestChatbot(BaseTest):
         self.assertIn("microfibra", ex["sugerencias"])          # complemento definido en keywords.json
 
     def test_endpoint_devuelve_productos_y_no_arrastra_tarjetas(self):
-        r = self.app.chat_web(self.app.ChatEntrada(mensaje="cera", session_id="ws1", empresa="pits"))
+        r = self.app.chat_web(self.app.ChatEntrada(mensaje="cera", session_id="ws1" + "x" * 24, empresa="pits"))
         self.assertTrue(r["productos"])
-        r2 = self.app.chat_web(self.app.ChatEntrada(mensaje="carrito", session_id="ws1", empresa="pits"))
+        r2 = self.app.chat_web(self.app.ChatEntrada(mensaje="carrito", session_id="ws1" + "x" * 24, empresa="pits"))
         self.assertEqual(r2["productos"], [])
 
     def test_busca_por_compatibilidad_vehicular(self):
@@ -246,19 +248,19 @@ class TestCarritoCompartido(TestChatbot):
     def ids(self):
         return {p["nombre"]: p["id"] for p in erp.listar_productos(1, {})["items"]}
 
-    def fijar(self, pid, n, ses="ws"):
+    def fijar(self, pid, n, ses=SES):
         return self.app.carrito_fijar(self.app.CarritoEntrada(session_id=ses, id=pid, cantidad=n))
 
     def test_lo_agregado_en_la_tienda_aparece_en_el_chat(self):
         pid = self.ids()["Cera Premium"]
         self.fijar(pid, 2)
-        self.assertIn("Cera Premium", self.chat("carrito", "ws"))
-        self.assertEqual(self.app.carrito_ver("ws", "pits")["unidades"], 2)
+        self.assertIn("Cera Premium", self.chat("carrito", SES))
+        self.assertEqual(self.app.carrito_ver(SES, "pits")["unidades"], 2)
 
     def test_lo_agregado_en_el_chat_aparece_en_la_tienda(self):
-        self.chat("cera premium", "ws")
-        self.chat("a", "ws")
-        c = self.app.carrito_ver("ws", "pits")
+        self.chat("cera premium", SES)
+        self.chat("a", SES)
+        c = self.app.carrito_ver(SES, "pits")
         self.assertEqual([(i["nombre"], i["cantidad"]) for i in c["items"]], [("Cera Premium", 1)])
         self.assertEqual(c["total"], 12000)
 
@@ -268,7 +270,7 @@ class TestCarritoCompartido(TestChatbot):
         self.assertEqual(self.fijar(pid, 1)["unidades"], 1)
         self.assertEqual(self.fijar(pid, 0)["items"], [])
         self.fijar(pid, 2)
-        self.assertEqual(self.app.carrito_vaciar(self.app.CarritoEntrada(session_id="ws"))["items"], [])
+        self.assertEqual(self.app.carrito_vaciar(self.app.CarritoEntrada(session_id=SES))["items"], [])
 
     def test_rechaza_agotados_y_mas_que_el_stock(self):
         from fastapi import HTTPException
@@ -284,18 +286,18 @@ class TestCarritoCompartido(TestChatbot):
 
     def test_cada_sesion_tiene_su_carrito(self):
         pid = self.ids()["Cera Premium"]
-        self.fijar(pid, 1, "ana")
-        self.assertEqual(self.app.carrito_ver("beto", "pits")["items"], [])
+        self.fijar(pid, 1, "ana" + "x" * 24)
+        self.assertEqual(self.app.carrito_ver("beto" + "y" * 24, "pits")["items"], [])
 
     def test_cotizar_vacia_el_carrito_que_ve_la_tienda(self):
         self.fijar(self.ids()["Cera Premium"], 1)
-        self.chat("cotizar", "ws")
-        self.assertEqual(self.app.carrito_ver("ws", "pits")["items"], [])
+        self.chat("cotizar", SES)
+        self.assertEqual(self.app.carrito_ver(SES, "pits")["items"], [])
 
     def test_empresa_inexistente(self):
         from fastapi import HTTPException
         with self.assertRaises(HTTPException):
-            self.app.carrito_ver("ws", "noexiste")
+            self.app.carrito_ver(SES, "noexiste")
 
 
 class TestPreguntasDeLaHora(TestChatbot):

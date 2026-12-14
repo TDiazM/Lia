@@ -17,6 +17,8 @@ import base  # noqa: E402
 import db  # noqa: E402
 import atencion  # noqa: E402
 
+import errores  # noqa: E402
+errores.SINCRONO = True
 atencion.SINCRONO = True      # en las pruebas los avisos por correo se procesan en el mismo hilo
 
 
@@ -47,6 +49,7 @@ class BaseTest(unittest.TestCase):
             _reiniciar_postgres()
         plataforma.iniciar()
         atencion._LIMITES.clear()
+        base._LIMITES.clear()
 
     def _parchar_modulos(self):
         """auth.py y plataforma.py guardan su propia ruta a la base: se apuntan a la temporal."""

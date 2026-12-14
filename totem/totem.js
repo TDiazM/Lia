@@ -10,7 +10,7 @@
 
   var st = {
     vista: 'bienvenida',
-    cat: C.CATEGORIAS[0].id,
+    cat: null,            // categoría abierta (la primera por defecto, cuando el catálogo ya cargó)
     carrito: {},          // id de producto -> cantidad
     pedidoId: null,
     estadoVisto: null     // último estado mostrado del pedido (para detectar el paso a "Listo")
@@ -18,6 +18,49 @@
 
   function $(s) { return document.querySelector(s); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  function catActual() {
+    for (var i = 0; i < C.CATEGORIAS.length; i++) if (C.CATEGORIAS[i].id === st.cat) return C.CATEGORIAS[i];
+    return C.CATEGORIAS[0] || null;
+  }
+  function maxDe(p) { return p && p.max != null && C.estado.real ? Math.min(MAX_CANT, p.max) : MAX_CANT; }
+  // Tras recargar el catálogo: nada de lo que hay en el carrito puede pasar de lo disponible ni de un producto retirado
+  function ajustarCarrito() {
+    var cambios = 0;
+    Object.keys(st.carrito).forEach(function (id) {
+      var p = C.porId(id);
+      if (!p || (C.estado.real && p.disponible === false)) { delete st.carrito[id]; cambios++; return; }
+      var m = maxDe(p);
+      if (st.carrito[id] > m) { st.carrito[id] = m; cambios++; }
+    });
+    return cambios;
+  }
+  function avisoCatalogo() {
+    var el = $('#cat-aviso'), e = C.estado;
+    if (!el) return;
+    var txt = '';
+    if (e.modo === 'cache') txt = 'Sin conexión con el servidor: se muestran los últimos precios y stock guardados (' + hace(e.actualizado) + '). Tu pedido se guardará en esta pantalla.';
+    else if (e.modo === 'demo') txt = 'Modo demostración: productos de ejemplo.';
+    el.textContent = txt; el.hidden = !txt;
+  }
+  function hace(ts) {
+    var m = Math.max(0, Math.round((Date.now() - ts) / 60000));
+    if (m < 1) return 'hace un momento';
+    if (m < 60) return 'hace ' + m + ' min';
+    var h = Math.round(m / 60);
+    return h < 48 ? 'hace ' + h + ' h' : 'hace ' + Math.round(h / 24) + ' días';
+  }
+  // Recarga el catálogo y refresca lo que se está viendo
+  function refrescarCatalogo() {
+    return C.cargar().then(function () {
+      var cambios = ajustarCarrito();
+      if (st.vista === 'catalogo') { renderTabs(); renderLista(); actualizarBarra(); actualizarCuenta(); }
+      if (st.vista === 'carrito') renderCarrito();
+      if (st.vista === 'resumen') renderResumen();
+      actualizarCuenta();
+      return cambios;
+    });
+  }
 
   /* ---------- carrito ---------- */
   function lineas() {
@@ -34,8 +77,8 @@
     return { cant: cant, total: total };
   }
   function cambiar(id, delta) {
-    var n = (st.carrito[id] || 0) + delta;
-    if (n > MAX_CANT) { aviso('Máximo ' + MAX_CANT + ' unidades por producto'); n = MAX_CANT; }
+    var n = (st.carrito[id] || 0) + delta, m = maxDe(C.porId(id));
+    if (n > m) { aviso(m < MAX_CANT ? (m ? 'Solo quedan ' + m + ' unidades' : 'Producto agotado') : 'Máximo ' + MAX_CANT + ' unidades por producto'); n = m; }
     if (n <= 0) delete st.carrito[id]; else st.carrito[id] = n;
     if (st.vista === 'catalogo') { actualizarAccion(id); actualizarBarra(); }
     else if (st.vista === 'carrito') renderCarrito();
@@ -59,29 +102,38 @@
 
   /* ---------- catálogo ---------- */
   function renderTabs() {
+    var act = catActual();
     $('#tabs').innerHTML = C.CATEGORIAS.map(function (c) {
-      return '<button type="button" role="tab" class="tab" data-acc="cat" data-cat="' + c.id + '" aria-selected="' + (c.id === st.cat) + '">' +
+      return '<button type="button" role="tab" class="tab" data-acc="cat" data-cat="' + esc(c.id) + '" aria-selected="' + (!!act && c.id === act.id) + '">' +
         '<span aria-hidden="true">' + c.icono + '</span>' + esc(c.corto) + '</button>';
     }).join('');
   }
   function accionHTML(p) {
     var n = st.carrito[p.id] || 0;
+    if (C.estado.real && p.disponible === false) return '<button type="button" class="btn btn-agregar" disabled>Agotado</button>';
     if (!n) return '<button type="button" class="btn btn-agregar" data-acc="mas" data-id="' + p.id + '" aria-label="Agregar ' + esc(p.nombre) + ' al carrito">+ Agregar</button>';
     return '<div class="stepper"><button type="button" data-acc="menos" data-id="' + p.id + '" aria-label="Quitar una unidad">−</button>' +
       '<output aria-label="Cantidad">' + n + '</output>' +
       '<button type="button" data-acc="mas" data-id="' + p.id + '" aria-label="Agregar una unidad">+</button></div>';
   }
   function renderLista() {
-    var cat = C.CATEGORIAS.filter(function (c) { return c.id === st.cat; })[0];
+    avisoCatalogo();
+    var lista = $('#lista'), cat = catActual();
+    if (!cat) {
+      var e = C.estado.modo;
+      lista.innerHTML = '<div class="vacio"><span aria-hidden="true">' + (e === 'cargando' ? '⏳' : '📡') + '</span>' +
+        (e === 'cargando' ? 'Cargando catálogo…' : 'No pudimos cargar el catálogo.<br>Acércate al mesón y con gusto te atendemos.') + '</div>';
+      return;
+    }
+    st.cat = cat.id;
     var html = '<h3 class="cat-titulo">' + esc(cat.nombre) + '</h3><div class="grid">' +
-      C.PRODUCTOS.filter(function (p) { return p.cat === st.cat; }).map(function (p) {
-        return '<article class="tarjeta" data-prod="' + p.id + '">' +
+      C.PRODUCTOS.filter(function (p) { return p.cat === cat.id; }).map(function (p) {
+        return '<article class="tarjeta' + (C.estado.real && p.disponible === false ? ' agotado' : '') + '" data-prod="' + esc(p.id) + '">' +
           '<div class="foto">' + C.imagenSVG(p) + '</div>' +
           '<h3>' + esc(p.nombre) + '</h3><p class="desc">' + esc(p.desc) + '</p>' +
           '<span class="precio">' + C.fmtCLP(p.precio) + '</span>' +
-          '<div class="acc" data-acc-de="' + p.id + '">' + accionHTML(p) + '</div></article>';
+          '<div class="acc" data-acc-de="' + esc(p.id) + '">' + accionHTML(p) + '</div></article>';
       }).join('') + '</div>';
-    var lista = $('#lista');
     lista.innerHTML = html;
     lista.scrollTop = 0;
   }
@@ -138,7 +190,12 @@
       st.estadoVisto = pedido.estado;
       st.carrito = {};
       ir('seguimiento');
-    }, function () { st.enviando = false; aviso('No se pudo enviar el pedido. Inténtalo de nuevo.'); });
+    }, function (e) {
+      st.enviando = false;
+      if (e && e.status === 409) {            // el servidor revisó el inventario y algo ya no está: se actualiza el catálogo y se vuelve al carrito
+        refrescarCatalogo().then(function () { ir('carrito'); aviso(e.message || 'Algunos productos cambiaron. Revisa tu carrito.'); });
+      } else aviso('No se pudo enviar el pedido. Inténtalo de nuevo.');
+    });
   }
 
   /* ---------- seguimiento ---------- */
@@ -200,7 +257,7 @@
       '<table><thead><tr><th>Producto</th><th class="r">Cant.</th><th class="r">Subtotal</th></tr></thead><tbody>' + filas + '</tbody></table><hr>' +
       '<div class="total"><span>TOTAL</span><span>' + C.fmtCLP(p.total) + '</span></div>' +
       '<div class="estado-t" id="ticket-estado">' + esc(Store.ESTADOS[p.estado].bodega.toUpperCase()) + '</div>' +
-      '<p class="c" style="margin-top:.8em">Presenta este número en el mesón.<br>Demostración: sin valor comercial.</p></div>' +
+      '<p class="c" style="margin-top:.8em">Presenta este número en el mesón.' + (C.estado.real ? '' : '<br>Demostración: sin valor comercial.') + '</p></div>' +
       '<div class="acciones"><button type="button" class="btn btn-prim" data-acc="pdf">Descargar PDF</button>' +
       '<button type="button" class="btn btn-sec" data-acc="imprimir">Imprimir</button>' +
       '<button type="button" class="btn btn-sec" data-acc="ver-seguimiento">← Volver al seguimiento</button>' +
@@ -229,7 +286,12 @@
   }
 
   /* ---------- derivación a una persona del equipo ---------- */
-  var sesionTotem = 'totem-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  var sesionTotem = (function () {      // identificador al azar del navegador (crypto.getRandomValues), no adivinable
+    var b = new Uint8Array(12), h = '';
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(b);
+    for (var i = 0; i < b.length; i++) h += ('0' + b[i].toString(16)).slice(-2);
+    return 'totem-' + h;
+  })();
   function pedirPersona(btn) {
     btn.disabled = true;
     var contexto = Object.keys(st.carrito || {}).map(function (id) { var p = C.porId(id); return p ? p.nombre + ' x' + st.carrito[id] : ''; }).filter(Boolean);
@@ -245,7 +307,7 @@
 
   /* ---------- reinicio ---------- */
   function reiniciarSesionCliente() {
-    st.carrito = {}; st.pedidoId = null; st.estadoVisto = null; st.cat = C.CATEGORIAS[0].id;
+    st.carrito = {}; st.pedidoId = null; st.estadoVisto = null; st.cat = null;
     ir('bienvenida');
   }
 
@@ -261,7 +323,7 @@
     if (!b || b.disabled) return;
     var id = b.getAttribute('data-id');
     switch (b.getAttribute('data-acc')) {
-      case 'comenzar': ir('catalogo'); break;
+      case 'comenzar': ir('catalogo'); refrescarCatalogo(); break;
       case 'persona': pedirPersona(b); break;
       case 'cat': st.cat = b.getAttribute('data-cat'); renderTabs(); renderLista(); break;
       case 'mas': cambiar(id, 1); break;
@@ -299,6 +361,8 @@
   // Para el modo embed (dentro de la página): oculta el bisel
   if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add('embed');
 
-  // Estado inicial
+  // Estado inicial: se carga el catálogo y se renueva cada 5 minutos (precio y stock al día)
   ir('bienvenida');
+  refrescarCatalogo();
+  if (C.estado.real) setInterval(function () { if (st.vista === 'bienvenida' || st.vista === 'catalogo') refrescarCatalogo(); }, 5 * 60 * 1000);
 })();

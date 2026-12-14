@@ -243,6 +243,25 @@ CREATE TABLE IF NOT EXISTS derivacion_chat (
 );
 CREATE INDEX IF NOT EXISTS idx_deriv_chat ON derivacion_chat(derivacion_id, id);
 
+CREATE TABLE IF NOT EXISTS sesiones_chat (
+    clave TEXT PRIMARY KEY,
+    datos TEXT NOT NULL,
+    visto REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sesiones_chat_visto ON sesiones_chat(visto);
+
+CREATE TABLE IF NOT EXISTS errores_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    huella TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    ruta TEXT NOT NULL DEFAULT '',
+    metodo TEXT NOT NULL DEFAULT '',
+    lugar TEXT NOT NULL DEFAULT '',
+    funcion TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_errores_log_creado ON errores_log(creado);
+
 CREATE TABLE IF NOT EXISTS auditoria (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     empresa_id INTEGER,
@@ -399,7 +418,15 @@ def migrar():
             for tabla in ("conversaciones", "cotizaciones", "pedidos"):
                 _agregar_columna(c, tabla, "empresa_id", "INTEGER NOT NULL DEFAULT 1")
             # Atención en vivo: correo de cada usuario y datos de seguimiento de la solicitud
+            _agregar_columna(c, "pedidos", "token_hash", "TEXT NOT NULL DEFAULT ''")     # clave secreta del pedido del tótem (solo su hash)
             _agregar_columna(c, "usuarios", "correo", "TEXT NOT NULL DEFAULT ''")
+            # Cotizaciones del chat: envío por correo y seguimiento de las que no se convirtieron en venta
+            _agregar_columna(c, "cotizaciones", "contacto_correo", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "cotizaciones", "correo_estado", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "cotizaciones", "seguimiento_estado", "TEXT NOT NULL DEFAULT 'pendiente'")
+            _agregar_columna(c, "cotizaciones", "seguimiento_nota", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "cotizaciones", "seguimiento_en", "TEXT")
+            _agregar_columna(c, "cotizaciones", "recordatorio_en", "TEXT")
             _agregar_columna(c, "derivaciones", "escalada_en", "TEXT")
             _agregar_columna(c, "derivaciones", "contacto_pedido_en", "TEXT")
             _agregar_columna(c, "derivaciones", "solucion", "TEXT NOT NULL DEFAULT ''")

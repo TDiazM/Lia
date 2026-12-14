@@ -2,6 +2,7 @@ import difflib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -10,9 +11,9 @@ from datetime import datetime
 from typing import List
 from xml.sax.saxutils import escape as xml_escape
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from reportlab.lib import colors
@@ -24,12 +25,17 @@ from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer,
 from api_logger import registrar_api
 import db
 import atencion
+import auth
+import cotizaciones
+import base as _base
 from base import ErrorNegocio
 import derivaciones
 import empresas
 import erp
+import errores
 import plataforma
 import rutas_panel
+import sesiones_chat
 import tienda
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -47,10 +53,11 @@ CLIENTE_PATH = os.path.join(BASE_DIR, "cliente.html")
 TOTEM_DIR = os.path.join(BASE_DIR, "totem")
 
 PANEL_PATH = os.path.join(BASE_DIR, "panel.html")
+PANEL_ASSETS_DIR = os.path.join(BASE_DIR, "panel_assets")      # estilos y scripts del panel, uno por sección
 
-PDF_NOMBRE_RE = re.compile(r"(?:Cotizacion|Ticket)_\w{1,20}_\d{8}_\d{6}\.pdf")
+PDF_NOMBRE_RE = re.compile(r"(?:Cotizacion|Ticket)_[0-9a-f]{32}\.pdf")           # el nombre es la "llave": 128 bits al azar
+PDF_NOMBRE_ANTIGUO_RE = re.compile(r"(?:Cotizacion|Ticket)_\w{1,20}_\d{8}_\d{6}\.pdf")   # solo para limpiar los PDF antiguos
 PDF_MAX_EDAD_SEG = 24 * 3600
-SESION_MAX_EDAD_SEG = 2 * 3600
 SESIONES_MAX = 1000
 LIMITE_RESULTADOS = 5
 
@@ -102,13 +109,25 @@ app = FastAPI(title="Asistente Pits Detailing")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=config.get("origenes_permitidos", ["*"]),
+    allow_origins=_base.origenes_cors(config),     # solo los dominios configurados (LIA_ORIGENES o config.json); "*" se ignora en producción
     allow_credentials=False,  # "*" con credenciales no es válido ni seguro
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
-sesiones = {}
+class _Sesiones(dict):
+    """Copia en memoria de las sesiones activas (para ir rápido). La verdad está en la base de datos (sesiones_chat.py):
+    si el servicio se reinicia, la sesión se vuelve a leer de ahí. Vaciar la copia también vacía la base."""
+
+    def clear(self):
+        super().clear()
+        try:
+            sesiones_chat.borrar_todas()
+        except Exception as e:  # noqa: BLE001 - p. ej. la base aún no existe
+            print(f"[sesiones] no se pudieron borrar: {type(e).__name__}")
+
+
+sesiones = _Sesiones()
 lock = threading.Lock()
 
 
@@ -122,6 +141,17 @@ def _registrar(funcion, *args):
 
 _registrar(plataforma.iniciar)
 
+async def _error_inesperado(request: Request, exc: Exception):
+    """Cualquier error no previsto: se registra sin datos personales (errores.py) y el cliente recibe un mensaje genérico."""
+    ruta = getattr(request.scope.get("route"), "path", None) or request.url.path
+    errores.registrar(exc, ruta, request.method)
+    return JSONResponse(status_code=500, content={"detail": "Ocurrió un error inesperado. El equipo ya fue avisado."})
+
+
+_manejador = getattr(app, "exception_handler", None)      # el sustituto de pruebas no lo tiene
+if _manejador:
+    _manejador(Exception)(_error_inesperado)
+
 _al_iniciar = getattr(app, "on_event", None)      # el sustituto de pruebas no tiene on_event
 if _al_iniciar:
     @app.on_event("startup")
@@ -130,17 +160,46 @@ if _al_iniciar:
         atencion.iniciar_vigilante()
 
 
+def _vida_sesion() -> float:
+    return sesiones_chat.vida_segundos(config)
+
+
 def obtener_sesion(session_id: str, empresa_id: int = 1):
-    session_id = plataforma.clave_sesion(empresa_id, session_id)
+    """La sesión del cliente (carrito, conversación). Si el servicio se reinició, se recupera de la base de datos."""
+    clave = plataforma.clave_sesion(empresa_id, session_id)
     ahora = time.time()
-    # Limpieza de sesiones viejas para que la memoria no crezca sin límite
-    for sid in [s for s, d in sesiones.items() if ahora - d["visto"] > SESION_MAX_EDAD_SEG]:
-        del sesiones[sid]
-    while len(sesiones) >= SESIONES_MAX and session_id not in sesiones:
-        del sesiones[min(sesiones, key=lambda s: sesiones[s]["visto"])]
-    sesion = sesiones.setdefault(session_id, {"carrito": [], "ultimas_opciones": {}, "visto": ahora})
+    vida = _vida_sesion()
+    sesion = sesiones.get(clave)
+    if sesion is not None and ahora - sesion["visto"] > vida:
+        del sesiones[clave]                  # venció: se empieza de cero
+        sesion = None
+    if sesion is None:
+        try:
+            sesiones_chat.limpiar(vida, ahora)
+            sesion = sesiones_chat.cargar(clave, vida, ahora)
+        except Exception as e:  # noqa: BLE001 - si la base falla, el chat sigue con la memoria
+            print(f"[sesiones] no se pudo leer: {type(e).__name__}")
+        if sesion is None:
+            sesion = {"carrito": [], "ultimas_opciones": {}, "visto": ahora}
+        sesion["_clave"] = clave
+        sesion["_guardada"] = sesion.get("visto", ahora)
+        while len(sesiones) >= SESIONES_MAX:                     # la copia en memoria no crece sin límite
+            del sesiones[min(sesiones, key=lambda s: sesiones[s]["visto"])]
+        dict.__setitem__(sesiones, clave, sesion)
     sesion["visto"] = ahora
+    sesion["_clave"] = clave
     return sesion
+
+
+def guardar_sesion(sesion, forzar: bool = True):
+    """Guarda la sesión en la base de datos. Con forzar=False solo si pasaron 5 minutos desde el último guardado."""
+    ahora = time.time()
+    if not forzar and ahora - sesion.get("_guardada", 0) < 300:
+        return
+    try:
+        sesiones_chat.guardar(sesion["_clave"], sesion, ahora)
+    except Exception as e:  # noqa: BLE001 - guardar nunca debe romper la respuesta al cliente
+        print(f"[sesiones] no se pudo guardar: {type(e).__name__}")
 
 
 def fmt_precio(valor: int) -> str:
@@ -294,10 +353,16 @@ def texto_pdf(texto: str) -> str:
 
 
 def limpiar_pdfs_viejos():
+    """Los tickets se borran a las 24 h. Las cotizaciones duran más (cotizacion_dias en config.json o LIA_COTIZACION_DIAS, por
+    defecto 7 días) para que el cliente pueda volver a descargarlas y el equipo darles seguimiento; la cotización guardada en la base no se borra."""
     ahora = time.time()
+    vida_cotizacion = cotizaciones.dias_de_vida_pdf(config) * 86400
     for archivo in os.listdir(PDF_DIR):
         ruta = os.path.join(PDF_DIR, archivo)
-        if PDF_NOMBRE_RE.fullmatch(archivo) and ahora - os.path.getmtime(ruta) > PDF_MAX_EDAD_SEG:
+        if not (PDF_NOMBRE_RE.fullmatch(archivo) or PDF_NOMBRE_ANTIGUO_RE.fullmatch(archivo)):
+            continue
+        vida = vida_cotizacion if archivo.startswith("Cotizacion_") else PDF_MAX_EDAD_SEG
+        if ahora - os.path.getmtime(ruta) > vida:
             try:
                 os.remove(ruta)
             except OSError:
@@ -309,8 +374,7 @@ def generar_pdf_cotizacion(items_carrito, identificador, nombre_empresa=None):
     os.makedirs(PDF_DIR, exist_ok=True)
     limpiar_pdfs_viejos()
 
-    seguro = re.sub(r"\W", "", str(identificador))[:20] or "cliente"
-    nombre_archivo = f"Cotizacion_{seguro}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+    nombre_archivo = f"Cotizacion_{secrets.token_hex(16)}.pdf"      # nombre aleatorio: no revela la sesión ni se puede adivinar
     ruta_pdf = os.path.join(PDF_DIR, nombre_archivo)
 
     doc = SimpleDocTemplate(
@@ -537,8 +601,96 @@ def _lineas_carrito(carrito):
     return lineas
 
 
-def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
-    """Devuelve (respuesta, nombre_pdf_o_None)."""
+# ---------------------------------------------------------------- cotización por correo desde el chat
+_RE_MEDIO_CORREO = re.compile(r"\b(correo|mail|email|e mail)\b")
+MAX_COT_CORREO_SESION = 3         # por hora y sesión
+MAX_COT_CORREO_DIRECCION = 3      # por día y dirección (nadie puede llenar de correos a un tercero)
+MAX_COT_CORREO_IP = 10            # por hora y dirección IP
+MAX_COT_CORREO_EMPRESA = 150      # por día y empresa
+
+
+def _correo_en_texto(texto: str):
+    """El correo que escribió el cliente, solo si es una dirección válida y de largo razonable; si no, None."""
+    m = _RE_CORREO.search(texto or "")
+    if not m:
+        return None
+    c = m.group(0).strip(".")
+    usuario, _, dominio = c.rpartition("@")
+    if len(c) > 120 or len(usuario) > 64 or not usuario or ".." in c or not plataforma._RE_CORREO.match(c):
+        return None
+    return c.lower()
+
+
+def _enmascarar_correo(c: str) -> str:
+    usuario, _, dominio = c.rpartition("@")
+    return usuario[:2] + "***@" + dominio
+
+
+def _enviar_cotizacion(session_id: str, empresa_id: int, sesion: dict, correo: str, ip: str = ""):
+    """Genera (o reutiliza) la cotización y la envía al correo indicado. Devuelve (respuesta, pdf)."""
+    carrito = sesion["carrito"]
+    ultima = sesion.get("ultima_cotizacion") or {}
+    if not carrito and not (ultima.get("archivo") and os.path.isfile(os.path.join(PDF_DIR, ultima["archivo"]))):
+        return "⚠️ Tu carrito está vacío. Agrega productos y luego pídeme enviar la cotización por correo.", None
+    try:
+        _base.limitar("cotmail:s:" + session_id, MAX_COT_CORREO_SESION, 3600)
+        _base.limitar("cotmail:d:" + correo, MAX_COT_CORREO_DIRECCION, 86400)
+        _base.limitar("cotmail:e:%d" % empresa_id, MAX_COT_CORREO_EMPRESA, 86400)
+        if ip:
+            _base.limitar("cotmail:ip:" + ip, MAX_COT_CORREO_IP, 3600)
+    except ErrorNegocio:
+        return ("Por seguridad, ya se enviaron varias cotizaciones por correo. Espera un rato o escribe 'cotizar' para descargar tu PDF aquí mismo.", None)
+    nombre_empresa = None if empresa_id == 1 else (empresas.obtener(empresa_id) or {}).get("nombre")
+    if carrito:
+        items = list(carrito)
+        archivo = generar_pdf_cotizacion(items, session_id, nombre_empresa)
+        cot_id = None
+        try:
+            cot_id = plataforma.registrar_cotizacion("web", session_id, archivo, items, empresa_id)
+        except Exception as e:  # noqa: BLE001 - el registro nunca debe impedir el envío
+            print(f"[plataforma] no se pudo registrar: {type(e).__name__}")
+        carrito.clear()
+        sesion["ultima_cotizacion"] = {"archivo": archivo, "id": cot_id}
+    else:
+        archivo, cot_id = ultima["archivo"], ultima.get("id")
+        items = []
+    try:
+        with open(os.path.join(PDF_DIR, archivo), "rb") as f:
+            pdf = f.read()
+    except OSError:
+        return "No pude preparar el archivo. Escribe 'cotizar' para generarlo de nuevo.", None
+    total, nombre = 0, (nombre_empresa or config.get("nombre_empresa") or "nuestra tienda")
+    if cot_id:
+        with _base.lectura() as c:
+            fila = c.execute("SELECT items_json, total FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+        if fila:
+            total, items = fila["total"], json.loads(fila["items_json"])
+    detalle = "\n".join(f"- {i['nombre']}: {fmt_precio(i['precio'])}" for i in items[:30])
+    texto = (f"Hola,\n\nAdjuntamos la cotización que armaste en el chat de {nombre}.\n\n{detalle}\n\n"
+             + (f"Total: {fmt_precio(total)}\n\n" if total else "")
+             + "Los precios y la disponibilidad pueden cambiar; esta cotización no es una reserva.\n"
+             "Si no la pediste tú, puedes ignorar este mensaje: no te enviaremos nada más.")
+    estado = plataforma.enviar_correo([correo], f"Tu cotización de {nombre}", texto, adjuntos=[("Cotizacion.pdf", pdf)])
+    if cot_id:
+        try:
+            plataforma.anotar_envio_cotizacion(cot_id, correo if estado == "enviado" else "", estado)
+        except Exception as e:  # noqa: BLE001
+            print(f"[plataforma] no se pudo anotar el envío: {type(e).__name__}")
+    if estado == "enviado":
+        return (f"✅ Te envié la cotización a {_enmascarar_correo(correo)}. Revisa también la carpeta de spam.\n"
+                "Guardé ese correo solo para esta cotización y su seguimiento. También puedes descargar el PDF aquí.", archivo)
+    return ("No pude enviar el correo en este momento. 😕 Puedes descargar tu cotización aquí mismo y reenviarla tú.", archivo)
+
+
+def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str = ""):
+    """Devuelve (respuesta, nombre_pdf_o_None). Al terminar guarda la sesión en la base de datos."""
+    try:
+        return _procesar_mensaje(session_id, texto, empresa_id, ip)
+    finally:
+        guardar_sesion(obtener_sesion(session_id, empresa_id))
+
+
+def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str = ""):
     sesion = obtener_sesion(session_id, empresa_id)
     carrito = sesion["carrito"]
     opciones = sesion["ultimas_opciones"]
@@ -549,6 +701,19 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
     hist = sesion.setdefault("historial", [])
     hist.append(texto[:200])
     del hist[:-20]
+
+    # Correo para enviarle la cotización
+    intento_correo = sesion.pop("esperando_correo_cot", 0)
+    if intento_correo:
+        if texto_n in _NO or texto_n in {"cancelar", "cancela", "nada"}:
+            return "Está bien. Puedes descargar tu cotización con 'cotizar' cuando quieras.", None
+        correo = _correo_en_texto(texto)
+        if correo:
+            return _enviar_cotizacion(session_id, empresa_id, sesion, correo, ip)
+        if intento_correo < 2:
+            sesion["esperando_correo_cot"] = intento_correo + 1
+            return "No reconocí un correo válido. Escríbelo así: nombre@dominio.cl (o 'cancelar').", None
+        return "No pude leer un correo válido. Cuando quieras, pídeme de nuevo «enviar la cotización por correo».", None
 
     # Nombre (obligatorio) de quien pidió hablar con una persona
     intento = sesion.pop("esperando_nombre", 0)
@@ -601,7 +766,17 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         carrito.clear()
         return "🗑️ Carrito vaciado.", None
 
-    if _POR_MEDIO.search(texto_n) or (_PIDE_ENVIO.search(texto_n) and _MEDIO_ENVIO.search(texto_n)):
+    pide_envio = _POR_MEDIO.search(texto_n) or (_PIDE_ENVIO.search(texto_n) and _MEDIO_ENVIO.search(texto_n))
+    if pide_envio and _RE_MEDIO_CORREO.search(texto_n) and plataforma.correo_configurado():
+        if not carrito and not sesion.get("ultima_cotizacion"):
+            return "⚠️ Tu carrito está vacío. Busca un producto, agrégalo con su letra y luego pídeme enviar la cotización por correo.", None
+        correo = _correo_en_texto(texto)
+        if correo:
+            return _enviar_cotizacion(session_id, empresa_id, sesion, correo, ip)
+        sesion["esperando_correo_cot"] = 1
+        return "¿A qué correo te envío la cotización? Escribe tu dirección (o 'cancelar').", None
+
+    if pide_envio:
         sesion["ofrecer_derivar"] = True
         sesion["consulta_sin_resultado"] = texto[:200]
         sesion["motivo_derivar"] = "envio_cotizacion"
@@ -613,7 +788,12 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
         archivo = generar_pdf_cotizacion(carrito, session_id, None if empresa_id == 1 else (empresas.obtener(empresa_id) or {}).get('nombre'))
         cantidad = len(carrito)
         total = sum(p["precio"] for p in carrito)
-        _registrar(plataforma.registrar_cotizacion, "web", session_id, archivo, list(carrito), empresa_id)
+        cot_id = None
+        try:
+            cot_id = plataforma.registrar_cotizacion("web", session_id, archivo, list(carrito), empresa_id)
+        except Exception as e:  # noqa: BLE001 - el registro nunca debe afectar al cliente
+            print(f"[plataforma] no se pudo registrar: {type(e).__name__}")
+        sesion["ultima_cotizacion"] = {"archivo": archivo, "id": cot_id}
         carrito.clear()
         return (
             f"✅ ¡Cotización generada! {cantidad} producto(s), total {fmt_precio(total)}.\n"
@@ -669,12 +849,23 @@ def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1):
 # ---------------------------------------------------------------- endpoints
 class ChatEntrada(BaseModel):
     mensaje: str = Field("", max_length=500)
-    session_id: str = Field("web_demo", pattern=r"^[\w-]{1,64}$")
+    # El identificador de sesión es el "secreto" de la conversación y del carrito: mínimo 24 caracteres (los generan los navegadores con crypto)
+    session_id: str = Field(..., pattern=r"^[\w-]{24,64}$")
     empresa: str = Field("pits", pattern=r"^[a-z0-9_-]{1,40}$")
 
 
+MAX_CHAT_SESION = 20       # mensajes por minuto en una misma sesión
+MAX_CHAT_IP = 90           # mensajes por minuto desde una misma IP (varias personas pueden compartir la IP de una tienda)
+
+
+def _limitar(clave: str, maximo: int, ventana: int = 60):
+    plataforma.limitar_http(clave, maximo, ventana)
+
+
 @app.post("/api/chat")
-def chat_web(data: ChatEntrada):
+def chat_web(data: ChatEntrada, request: Request = None):
+    _limitar("chat:s:" + data.session_id, MAX_CHAT_SESION)
+    _limitar("chat:ip:" + _base.ip_cliente(request), MAX_CHAT_IP)
     mensaje = data.mensaje.strip()
     if not mensaje:
         return {"respuesta": "Escribe el producto que buscas.", "pdf": None}
@@ -708,7 +899,7 @@ def chat_web(data: ChatEntrada):
             return {"respuesta": "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará.", "pdf": None, "productos": [],
                     "sugerencias": [], "atencion": atencion.estado_publico(emp, sid)}
     with lock:
-        respuesta, archivo = procesar_mensaje(sid, mensaje, emp)
+        respuesta, archivo = procesar_mensaje(sid, mensaje, emp, _base.ip_cliente(request) if request is not None else "")
     _registrar(plataforma.registrar_intercambio, "web", sid, mensaje, respuesta, emp)
     extra = obtener_sesion(sid, emp).pop("_tarjetas", None) or {}
     try:
@@ -721,7 +912,7 @@ def chat_web(data: ChatEntrada):
 
 # ---------------------------------------------------------------- carrito compartido (chat + tienda en línea)
 class CarritoEntrada(BaseModel):
-    session_id: str = Field(..., pattern=r"^[\w-]{1,64}$")
+    session_id: str = Field(..., pattern=r"^[\w-]{24,64}$")
     empresa: str = Field("pits", pattern=r"^[a-z0-9_-]{1,40}$")
     id: int = Field(0, ge=0, le=10 ** 12)
     cantidad: int = Field(0, ge=0, le=tienda.MAX_UNIDADES_LINEA)
@@ -749,17 +940,21 @@ def _carrito_publico(sesion, emp: int) -> dict:
 
 
 @app.get("/api/carrito")
-def carrito_ver(session_id: str, empresa: str = "pits"):
-    if not re.fullmatch(r"[\w-]{1,64}", session_id) or not re.fullmatch(r"[a-z0-9_-]{1,40}", empresa):
+def carrito_ver(session_id: str, empresa: str = "pits", request: Request = None):
+    _limitar("carrito:s:" + session_id, 120)
+    if not re.fullmatch(r"[\w-]{24,64}", session_id) or not re.fullmatch(r"[a-z0-9_-]{1,40}", empresa):
         raise HTTPException(status_code=422, detail="Datos no válidos.")
     emp = _empresa_carrito(empresa)
     with lock:
-        return _carrito_publico(obtener_sesion(session_id, emp), emp)
+        sesion = obtener_sesion(session_id, emp)
+        guardar_sesion(sesion, forzar=False)      # solo renueva el vencimiento cada 5 minutos
+        return _carrito_publico(sesion, emp)
 
 
 @app.post("/api/carrito")
 def carrito_fijar(data: CarritoEntrada):
     """Deja un producto con la cantidad indicada (0 lo quita). Sirve a la tienda en línea; el chat ve el mismo carrito."""
+    _limitar("carrito:s:" + data.session_id, 120)
     emp = _empresa_carrito(data.empresa)
     if data.id < 1:
         raise HTTPException(status_code=422, detail="Producto no válido.")
@@ -776,15 +971,18 @@ def carrito_fijar(data: CarritoEntrada):
         if data.cantidad > 0 and len(resto) + data.cantidad > 200:
             raise HTTPException(status_code=409, detail="El carrito llegó a su límite.")
         carrito[:] = resto + ([{"id": data.id, "nombre": d["nombre"], "precio": d["precio"]}] * data.cantidad if data.cantidad > 0 else [])
+        guardar_sesion(sesion)
         return _carrito_publico(sesion, emp)
 
 
 @app.post("/api/carrito/vaciar")
 def carrito_vaciar(data: CarritoEntrada):
+    _limitar("carrito:s:" + data.session_id, 120)
     emp = _empresa_carrito(data.empresa)
     with lock:
         sesion = obtener_sesion(data.session_id, emp)
         sesion["carrito"].clear()
+        guardar_sesion(sesion)
         return _carrito_publico(sesion, emp)
 
 
@@ -861,9 +1059,22 @@ def admin_panel():
     return _archivo_html(ADMIN_PATH, "admin.html")
 
 
+def _version_panel() -> str:
+    """Cambia cuando cambia cualquier archivo del panel: así el navegador nunca usa una copia vieja de los scripts."""
+    ultimo = os.path.getmtime(PANEL_PATH) if os.path.isfile(PANEL_PATH) else 0
+    for carpeta, _, archivos in os.walk(PANEL_ASSETS_DIR):
+        for a in archivos:
+            ultimo = max(ultimo, os.path.getmtime(os.path.join(carpeta, a)))
+    return str(int(ultimo))
+
+
 @app.get("/panel")
 def panel_gestion():
-    return _archivo_html(PANEL_PATH, "panel.html")
+    if not os.path.isfile(PANEL_PATH):
+        raise HTTPException(status_code=404, detail="panel.html no encontrado")
+    with open(PANEL_PATH, encoding="utf-8") as f:
+        html = f.read().replace("{{V}}", _version_panel())
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/cliente")
@@ -910,9 +1121,28 @@ def totem_demo():
     return _pagina_totem("totem.html")
 
 
-@app.get("/bodega")
-def bodega_demo():
+def _pagina_bodega(request: Request):
+    """La bodega muestra pedidos de clientes: exige sesión con permiso para verlos. Solo la demo incrustada de la
+    página principal (?embed=1) funciona sin sesión, y esa trabaja con datos locales del navegador, no con los del servidor."""
+    if request.query_params.get("embed") != "1":
+        u = auth.usuario_actual(request)
+        if u is None:
+            return RedirectResponse("/login?volver=" + "%2Fbodega", status_code=302)
+        if not rutas_panel.tiene_permiso(u, "pedidos.ver"):
+            return HTMLResponse("<!doctype html><meta charset=utf-8><title>Sin permiso</title><body style='font-family:sans-serif;padding:2em'>"
+                                "<h2>Sin permiso</h2><p>Tu usuario no puede ver los pedidos del tótem. Pídele acceso a quien administra tu empresa.</p>"
+                                "<p><a href='/panel'>Volver al panel</a></p>", status_code=403)
     return _pagina_totem("bodega.html")
+
+
+@app.get("/bodega")
+def bodega_demo(request: Request):
+    return _pagina_bodega(request)
+
+
+@app.get("/totem/bodega.html")
+def bodega_estatica(request: Request):
+    return _pagina_bodega(request)
 
 
 # ---------------------------------------------------------------- tótem: ticket en PDF
@@ -935,7 +1165,7 @@ def generar_pdf_ticket(data: TicketEntrada):
     """Ticket tipo comprobante de 80 mm; el total se calcula aquí, no se confía en el del cliente."""
     os.makedirs(PDF_DIR, exist_ok=True)
     limpiar_pdfs_viejos()
-    nombre_archivo = f"Ticket_{data.numero}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+    nombre_archivo = f"Ticket_{secrets.token_hex(16)}.pdf"
     ruta_pdf = os.path.join(PDF_DIR, nombre_archivo)
 
     ancho, margen = 80 * mm, 8
@@ -994,10 +1224,13 @@ def generar_pdf_ticket(data: TicketEntrada):
 
 
 @app.post("/api/ticket")
-def crear_ticket(data: TicketEntrada):
+def crear_ticket(data: TicketEntrada, request: Request = None):
+    _limitar("ticket:ip:" + _base.ip_cliente(request), 20, 600)       # cada ticket crea un archivo en el servidor
     return {"pdf": f"/api/pdf/{generar_pdf_ticket(data)}"}
 
 
 # Archivos del tótem y del panel de bodega (HTML/CSS/JS estáticos): /totem/totem.html y /totem/bodega.html
 if os.path.isdir(TOTEM_DIR):
     app.mount("/totem", StaticFiles(directory=TOTEM_DIR), name="totem")
+if os.path.isdir(PANEL_ASSETS_DIR):                 # /panel-assets/panel.css y /panel-assets/js/*.js
+    app.mount("/panel-assets", StaticFiles(directory=PANEL_ASSETS_DIR), name="panel-assets")
