@@ -85,6 +85,19 @@ if os.path.exists(kw_path):
         for clave, sinonimos in json.load(f).get("sinonimos", {}).items():
             grupos_sinonimos.append([plegar(clave)] + [plegar(s) for s in sinonimos])
 
+# Frases de varias palabras que significan una sola cosa («sin agua» = waterless), definidas en keywords.json
+FRASES = {}
+if os.path.exists(kw_path):
+    with open(kw_path, "r", encoding="utf-8") as f:
+        FRASES = {plegar(k): plegar(v) for k, v in json.load(f).get("frases", {}).items()}
+
+
+def _aplicar_frases(texto_plegado: str) -> str:
+    for frase in sorted(FRASES, key=len, reverse=True):            # primero las más largas
+        texto_plegado = re.sub(r"(?<!\w)" + re.escape(frase) + r"(?!\w)", FRASES[frase], texto_plegado)
+    return texto_plegado
+
+
 COMPLEMENTOS, ICONOS = {}, {}
 if os.path.exists(kw_path):
     with open(kw_path, "r", encoding="utf-8") as f:
@@ -261,7 +274,7 @@ _RELLENO = busqueda.RELLENO | PALABRAS_VACIAS | NO_PRODUCTO
 
 def expandir_terminos(consulta: str):
     """Devuelve (palabras de la búsqueda sin relleno, sinónimos de esas palabras)."""
-    originales = busqueda.terminos_de(plegar(consulta), _RELLENO)
+    originales = busqueda.terminos_de(_aplicar_frases(plegar(consulta)), _RELLENO)
     sinonimos = []
     for grupo in grupos_sinonimos:
         if any(_equivalentes(t, g) for t in originales for g in grupo):

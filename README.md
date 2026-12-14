@@ -334,7 +334,11 @@ La búsqueda se reescribió como un motor ordenado (antes eran reglas sueltas). 
 
 Velocidad: 1 ms con 690 productos y unos 22 ms con 10.000. Pruebas: `tests/test_busqueda_motor.py` (incluye los casos reales que fallaron, contra `data/pits.db` si existe) y `tests/test_busqueda_rag.py`.
 
-Para mejorar resultados sin tocar código: agrega sinónimos en `keywords.json` (por ejemplo, `"aceite": ["lubricante"]`).
+Para mejorar resultados sin tocar código, edita `keywords.json`:
+- `sinonimos`: grupos de palabras equivalentes. La primera (la clave) es la principal y pesa más. Hay unos 50 grupos que unen lo que dice el cliente con lo que dice el catálogo, que está en parte en inglés (cera↔wax, cepillo↔brush, llantas↔tire/wheel, espuma↔foam, vidrio↔glass, cuero↔leather, pulir↔polish, rayones↔scratch/swirl, olor↔ambientador, hongos↔sanitizante…), y problemas corrientes (rayones, manchas, olores, óxido, vidrios empañados, faros amarillos).
+- `frases`: expresiones de varias palabras que significan una sola cosa (`"sin agua": "waterless"`).
+- Palabras que no son productos (saludos, «quitar», «auto», «quiero»…) están en `busqueda.py` (`RELLENO`).
+Cuando un cliente no encuentre algo, agrega su palabra al grupo que corresponda y corre `tests/test_busqueda_clientes.py` (suma allí la frase como caso nuevo).
 
 ### Búsqueda (ajustes anteriores, ya incluidos en el motor)
 

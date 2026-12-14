@@ -8,32 +8,71 @@
       "espuma",
       "lavar",
       "lavarlo",
-      "lavarla"
+      "lavarla",
+      "soap",
+      "wash",
+      "jabones",
+      "snow foam"
     ],
     "limpiador": [
       "limpia",
       "limpieza",
       "desengrasante",
-      "lavalozas"
+      "lavalozas",
+      "cleaner",
+      "limpiar",
+      "limpiadora",
+      "multiuso",
+      "apc",
+      "clean"
     ],
     "llantas": [
       "neumaticos",
       "ruedas",
       "aro",
-      "rin"
+      "rin",
+      "neumatico",
+      "tire",
+      "wheel",
+      "gomas",
+      "goma",
+      "pneu",
+      "llanta",
+      "aros",
+      "rines",
+      "cubierta",
+      "cubiertas"
     ],
     "cera": [
       "paste wax",
       "brillo",
       "proteccion",
       "sellador",
-      "lustrar"
+      "lustrar",
+      "encerar",
+      "encerado",
+      "encerarlo",
+      "wax",
+      "abrillantar",
+      "abrillantador",
+      "lustre"
     ],
     "microfibra": [
       "paño",
       "trapo",
       "toalla",
-      "secado"
+      "secado",
+      "gamuza",
+      "chamois",
+      "towel",
+      "microfiber",
+      "cloth",
+      "pano",
+      "panos",
+      "toallas",
+      "secar",
+      "secador",
+      "drying"
     ],
     "tapiz": [
       "tapices",
@@ -41,12 +80,360 @@
       "tapizado",
       "tapizados",
       "estofado",
-      "estofados"
+      "estofados",
+      "telas",
+      "fabric",
+      "asiento",
+      "asientos"
     ],
     "moto": [
       "motos",
       "motocicleta",
       "motocicletas"
+    ],
+    "espuma": [
+      "foam",
+      "snowfoam",
+      "snow foam",
+      "espumas"
+    ],
+    "pulidor": [
+      "pulir",
+      "pulido",
+      "pulimento",
+      "polish",
+      "polishing",
+      "compound",
+      "compuesto",
+      "abrasivo",
+      "polisher",
+      "pulimiento",
+      "pulidora"
+    ],
+    "rayones": [
+      "rayon",
+      "rayas",
+      "raya",
+      "rayado",
+      "rayada",
+      "scratch",
+      "swirl",
+      "swirls",
+      "remolinos",
+      "retoque",
+      "retocador",
+      "lapiz"
+    ],
+    "manchas": [
+      "mancha",
+      "desmanchador",
+      "sacamanchas",
+      "quitamanchas",
+      "manchado",
+      "removedor",
+      "remover",
+      "stain"
+    ],
+    "desengrasante": [
+      "quitagrasa",
+      "grasa",
+      "grasoso",
+      "degreaser",
+      "desincrustante"
+    ],
+    "cuero": [
+      "cueros",
+      "cuerina",
+      "cuerino",
+      "piel",
+      "leather",
+      "vinilo",
+      "acondicionador",
+      "conditioner"
+    ],
+    "ambientador": [
+      "aromatizante",
+      "aroma",
+      "perfume",
+      "olor",
+      "olores",
+      "fragancia",
+      "desodorante",
+      "freshener",
+      "fresher",
+      "refresher",
+      "scent",
+      "oler"
+    ],
+    "sanitizante": [
+      "hongos",
+      "hongo",
+      "moho",
+      "bacterias",
+      "bactericida",
+      "desinfectante",
+      "antibacterial",
+      "higienizar",
+      "humedad"
+    ],
+    "balde": [
+      "cubo",
+      "cubeta",
+      "bucket",
+      "tarro"
+    ],
+    "manguera": [
+      "hose",
+      "mangueras"
+    ],
+    "hidrolavadora": [
+      "karcher",
+      "presion",
+      "pressure"
+    ],
+    "arcilla": [
+      "clay",
+      "claybar",
+      "descontaminacion"
+    ],
+    "hierro": [
+      "ferrico",
+      "oxido",
+      "oxidacion",
+      "rust",
+      "iron",
+      "herrumbre",
+      "descontaminante",
+      "freno",
+      "frenos",
+      "antioxidante",
+      "quitaoxido",
+      "inox"
+    ],
+    "cepillo": [
+      "cepillos",
+      "brush",
+      "brocha",
+      "brochas",
+      "pincel",
+      "pinceles",
+      "escova",
+      "cerdas"
+    ],
+    "sellador": [
+      "sellante",
+      "sealant",
+      "coating",
+      "recubrimiento",
+      "hidrofobico",
+      "hidrofobica",
+      "ceramico",
+      "ceramic",
+      "nano",
+      "protectant",
+      "protector",
+      "uv",
+      "graphene"
+    ],
+    "vidrio": [
+      "vidrios",
+      "vidros",
+      "cristal",
+      "cristales",
+      "glass",
+      "parabrisas",
+      "ventana",
+      "ventanas",
+      "espejo",
+      "espejos",
+      "mirror",
+      "antiempanante",
+      "empanado",
+      "empanados",
+      "vaho",
+      "clarity"
+    ],
+    "faros": [
+      "faro",
+      "foco",
+      "focos",
+      "optica",
+      "opticas",
+      "headlight",
+      "amarillento",
+      "amarillentos",
+      "opacos"
+    ],
+    "plasticos": [
+      "plastico",
+      "plastic",
+      "plast",
+      "trim",
+      "tablero",
+      "moldura",
+      "molduras",
+      "renovador",
+      "restaurador",
+      "restorer",
+      "revitalizador",
+      "destenido",
+      "desteñidos",
+      "blanqueado"
+    ],
+    "alfombra": [
+      "alfombras",
+      "carpet",
+      "piso",
+      "pisos"
+    ],
+    "guante": [
+      "guantes",
+      "mitt",
+      "glove",
+      "chenille"
+    ],
+    "aplicador": [
+      "aplicadores",
+      "applicator",
+      "esponja",
+      "sponge",
+      "pad",
+      "pads"
+    ],
+    "seco": [
+      "waterless"
+    ],
+    "motor": [
+      "motores",
+      "engine",
+      "verniz",
+      "barniz"
+    ],
+    "pintura": [
+      "paint",
+      "carroceria",
+      "laca",
+      "esmalte",
+      "color",
+      "pintar",
+      "pinto",
+      "pintado"
+    ],
+    "kit": [
+      "set",
+      "pack",
+      "combo",
+      "juego",
+      "conjunto",
+      "regalo",
+      "promo",
+      "oferta"
+    ],
+    "negro": [
+      "negra",
+      "negros",
+      "negras",
+      "black",
+      "oscuro",
+      "oscuros"
+    ],
+    "blanco": [
+      "blanca",
+      "white"
+    ],
+    "rojo": [
+      "roja",
+      "red"
+    ],
+    "azul": [
+      "blue"
+    ],
+    "verde": [
+      "green"
+    ],
+    "gris": [
+      "gray",
+      "grey"
+    ],
+    "amarillo": [
+      "amarilla",
+      "yellow"
+    ],
+    "cobertor": [
+      "funda",
+      "fundas",
+      "cubrecoche",
+      "cubreauto"
+    ],
+    "bateria": [
+      "baterias",
+      "battery",
+      "cargador",
+      "mantenedor",
+      "terminal",
+      "pasacorriente"
+    ],
+    "insectos": [
+      "insecto",
+      "bichos",
+      "bug",
+      "mosquitos",
+      "insect"
+    ],
+    "alquitran": [
+      "brea",
+      "tar",
+      "asfalto",
+      "chicle",
+      "savia",
+      "resina"
+    ],
+    "cromo": [
+      "cromos",
+      "cromado",
+      "cromados",
+      "chrome",
+      "metal",
+      "metales",
+      "aluminio",
+      "acero",
+      "inoxidable",
+      "bronce"
+    ],
+    "brillo": [
+      "brillante",
+      "shine",
+      "gloss",
+      "opaco",
+      "opaca",
+      "apagado",
+      "apagada",
+      "lustre"
+    ],
+    "spray": [
+      "pulverizador",
+      "atomizador",
+      "trigger",
+      "sprayer",
+      "aerosol"
+    ],
+    "parasol": [
+      "sombrilla",
+      "cortina solar",
+      "sunshade"
+    ],
+    "arena": [
+      "sand"
+    ],
+    "proteger": [
+      "proteccion",
+      "protector",
+      "protectora",
+      "protectant",
+      "protect",
+      "proteja",
+      "defender",
+      "resguardar"
     ]
   },
   "prioridades": [
@@ -84,5 +471,22 @@
     "llantas": "🛞",
     "cera": "✨",
     "microfibra": "🧽"
+  },
+  "frases": {
+    "sin agua": "waterless",
+    "en seco": "waterless",
+    "lavado en seco": "waterless",
+    "polvo de freno": "freno",
+    "polvo de frenos": "freno",
+    "olor a humedad": "humedad",
+    "mal olor": "olor",
+    "malos olores": "olores",
+    "barra de arcilla": "arcilla",
+    "lavado en espuma": "espuma",
+    "lavadora de presion": "hidrolavadora",
+    "pistola de espuma": "foam",
+    "limpia parabrisas": "parabrisas",
+    "limpia vidrios": "vidrios",
+    "brillo de neumaticos": "neumaticos"
   }
 }

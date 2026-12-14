@@ -31,6 +31,8 @@ de la el en un y al es lo me no se si le ya o a e u mas menos otro otra otros ot
 hacer hago haces hacen usar uso usas sirve sirven servir saber se sabe sabes conozco quiere quieren
 recomendacion recomendaciones recomiendas recomiendan recomienda sugerencia sugerencias sugiere sugieres opinion
 mostrar muestra muestrame dame dar dime decir ver veo busca buscar buscando encontrar tengo tenemos
+quitar quito quitarle sacar saco sacarle eliminar elimino arreglar arreglo solucionar mejorar cuidar necesita necesitas
+auto autos carro carros coche coches vehiculo vehiculos automovil automoviles
 i want the to my for with and need please some you have do can looking is are it of in on
 """.split())
 
@@ -91,14 +93,17 @@ class Indice:
         # grupos de sinónimos como conjuntos de raíces (de palabras sueltas)
         self.grupos = []                                          # (raíces de la palabra principal, raíces de todo el grupo)
         for g in grupos_sinonimos:
-            rs = {raiz(t) for palabra in g for t in tokens(palabra) if not t.isdigit()}
-            clave = {raiz(t) for t in tokens(g[0]) if not t.isdigit()} if g else set()
+            # las palabras de relleno no cuentan dentro de un grupo («de» en «barra de arcilla» uniría todo el catálogo)
+            def utiles(palabra):
+                return [t for t in tokens(palabra) if not t.isdigit() and t not in RELLENO and len(t) >= 3]
+            rs = {raiz(t) for palabra in g for t in utiles(palabra)}
+            clave = {raiz(t) for t in utiles(g[0])} if g else set()
             if rs:
                 self.grupos.append((clave, rs))
         for g in grupos_sinonimos:                                # las palabras de los sinónimos también sirven para corregir tipeos
             for palabra in g:
                 for t in tokens(palabra):
-                    if len(t) >= 4:
+                    if len(t) >= 4 and t not in RELLENO:
                         self.palabras.setdefault(t, 0)
 
     # ---------------------------------------------------------------- raíces que coinciden con una palabra
@@ -165,6 +170,7 @@ class Indice:
                 if corregida and (not directas or self.palabras.get(corregida, 0) >= max(df_directo, 1)):
                     correcciones[t] = corregida
                     directas = self.raices_de(corregida)
+                    sin = {r: w for r, w in self.sinonimos_de(corregida).items() if r not in directas} or sin
                 else:
                     corregida = None
             if not directas and not sin:

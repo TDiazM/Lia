@@ -91,6 +91,11 @@ class TestBusquedaRecuperacion(unittest.TestCase):
         t2 = ia.recomendacion_local(hechos[:2], self.app._comparable_con("shampoo"))
         self.assertNotIn("Esponja", t2)
 
+    def test_frases_de_varias_palabras_se_entienden_completas(self):
+        self.assertEqual(self.app.expandir_terminos("lavar sin agua")[0], ["lavar", "waterless"])
+        self.assertEqual(self.app.expandir_terminos("lavado en seco")[0], ["waterless"])
+        self.assertEqual(self.app.expandir_terminos("quitar polvo de freno")[0], ["freno"])
+
     def test_los_tipeos_normales_se_siguen_corrigiendo(self):
         self.assertEqual(self.app.correcciones_de("shanpoo"), {"shanpoo": "shampoo"})
 
