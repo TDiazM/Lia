@@ -888,7 +888,7 @@ def chat_web(data: ChatEntrada, request: Request = None):
             contacto = _contacto_desde_texto(mensaje)
             if contacto:
                 derivaciones.crear(emp, "web", sid, "usuario_solicita_persona", "", contacto)
-        if abierta_["estado"] == "en_atencion":
+        if abierta_["estado"] in ("en_atencion", "contactada"):
             try:
                 atencion.mensaje_cliente(emp, sid, mensaje)
             except ErrorNegocio as e:
@@ -1234,3 +1234,8 @@ if os.path.isdir(TOTEM_DIR):
     app.mount("/totem", StaticFiles(directory=TOTEM_DIR), name="totem")
 if os.path.isdir(PANEL_ASSETS_DIR):                 # /panel-assets/panel.css y /panel-assets/js/*.js
     app.mount("/panel-assets", StaticFiles(directory=PANEL_ASSETS_DIR), name="panel-assets")
+
+# Fotos de productos de la tienda en línea: /img/productos/<archivo> (ver tienda.IMG_DIR)
+IMG_DIR = os.path.join(BASE_DIR, "img")
+if os.path.isdir(IMG_DIR):
+    app.mount("/img", StaticFiles(directory=IMG_DIR), name="img")

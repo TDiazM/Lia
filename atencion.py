@@ -31,6 +31,8 @@ VENTANA_ESCALADA_MIN = 60    # no se avisan solicitudes más antiguas que esto (
 SIN_RESPUESTA_MIN = 5        # minutos sin respuesta humana antes de pedir teléfono o correo
 MAX_TEXTO = 500
 SINCRONO = False             # las pruebas lo activan: los correos se envían en el mismo hilo
+# La conversación sigue abierta hasta que se cierra la solicitud: «Contactada» no corta el chat.
+ESTADOS_CHAT = ("pendiente", "en_atencion", "contactada")
 _SESION_VIVA = re.compile(r"^w[0-9a-f]{32}$")     # solo el widget web genera identificadores de este formato
 
 _LIMITES = {}
@@ -267,7 +269,7 @@ def tomar(empresa_id: int, usuario: dict, did: int, ip: str = "") -> dict:
 def abierta(empresa_id: int, sesion: str):
     """Solicitud web abierta (pendiente o en atención) de esa sesión, o None."""
     with lectura() as c:
-        f = c.execute("SELECT * FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? AND estado IN ('pendiente','en_atencion') "
+        f = c.execute("SELECT * FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? AND estado IN ('pendiente','en_atencion','contactada') "
                       "ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
     return fila_a_dict(f)
 
@@ -277,7 +279,7 @@ def en_vivo(empresa_id: int, sesion: str):
     if not es_sesion_viva(sesion):
         return None
     d = abierta(empresa_id, sesion)
-    return d if d and d["estado"] == "en_atencion" else None
+    return d if d and d["estado"] in ("en_atencion", "contactada") else None
 
 
 def estado_publico(empresa_id: int, sesion: str) -> dict:
@@ -288,7 +290,7 @@ def estado_publico(empresa_id: int, sesion: str) -> dict:
     if not d:
         return {"abierta": False, "estado": "", "atiende": ""}
     atiende = ""
-    if d["estado"] == "en_atencion":
+    if d["estado"] in ("en_atencion", "contactada"):
         with lectura() as c:
             atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"])
     return {"abierta": True, "estado": d["estado"], "atiende": atiende}
@@ -310,7 +312,7 @@ def mensaje_cliente(empresa_id: int, sesion: str, texto: str) -> int:
     limitar("msg:" + sesion, 15)
     with transaccion() as c:
         d = c.execute("SELECT id, contacto_nombre FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? "
-                      "AND estado IN ('pendiente','en_atencion') ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
+                      "AND estado IN ('pendiente','en_atencion','contactada') ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
         if not d:
             raise ErrorNegocio("No hay una solicitud abierta.", 404)
         ahora = ahora_iso()
@@ -360,7 +362,7 @@ def mensajes_para_cliente(empresa_id: int, sesion: str, desde, ip: str = "") -> 
         if d is None or (d["estado"] == "cerrada" and (d["cerrada_en"] or "") < limite_cierre):
             return {"abierta": False, "estado": "", "atiende": "", "mensajes": []}
         d = fila_a_dict(d)
-        if d["estado"] in ("pendiente", "en_atencion") and _sin_respuesta(c, d):
+        if d["estado"] in ESTADOS_CHAT and _sin_respuesta(c, d):
             pedir = True
         else:
             pedir = False
@@ -369,8 +371,8 @@ def mensajes_para_cliente(empresa_id: int, sesion: str, desde, ip: str = "") -> 
     with lectura() as c:
         filas = c.execute("SELECT id, autor, nombre, texto, creado FROM derivacion_chat WHERE derivacion_id=? AND id>? AND autor IN ('trabajador','sistema') "
                           "ORDER BY id LIMIT 100", (d["id"], desde)).fetchall()
-        atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"]) if d["estado"] == "en_atencion" else ""
-    abierta_ = d["estado"] in ("pendiente", "en_atencion")
+        atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"]) if d["estado"] in ("en_atencion", "contactada") else ""
+    abierta_ = d["estado"] in ESTADOS_CHAT
     return {"abierta": abierta_, "estado": d["estado"], "atiende": atiende, "mensajes": filas_a_dicts(filas)}
 
 

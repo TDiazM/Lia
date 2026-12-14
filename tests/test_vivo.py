@@ -261,6 +261,24 @@ class TestChatEnVivo(VivoBase):
         self.assertNotIn("cera premium", " ".join(m["texto"] for m in poll["mensajes"]).lower().replace("cera premium?", ""))   # la nota interna no se muestra
         self.assertIn("Cera Premium", self.chat("cera")["respuesta"])
 
+    def test_el_chat_sigue_abierto_cuando_la_solicitud_pasa_a_contactada(self):
+        """«Contactada» no corta la conversación: el cliente sigue recibiendo lo que escribe el trabajador y puede responderle."""
+        self.chat("quiero hablar con una persona")
+        self.chat("Pedro Soto")
+        d = derivaciones.listar(1, {})["items"][0]
+        atencion.tomar(1, self.ana, d["id"])
+        derivaciones.cambiar_estado(1, self.ana, d["id"], "contactada")
+        atencion.responder(1, self.ana, d["id"], "Te escribo ahora, Pedro")
+        poll = atencion.mensajes_para_cliente(1, SID, 0, "9.9.9.9")
+        self.assertTrue(poll["abierta"])
+        self.assertEqual(poll["atiende"], "ana")
+        self.assertIn(("trabajador", "Te escribo ahora, Pedro"), [(m["autor"], m["texto"]) for m in poll["mensajes"]])
+        r = self.chat("gracias, ¿tienen cera?")                 # el cliente responde: va al trabajador y el bot calla
+        self.assertTrue(r["silencio"])
+        self.assertIn(("cliente", "gracias, ¿tienen cera?"), [(m["autor"], m["texto"]) for m in atencion.hilo(1, d["id"])["mensajes"]])
+        atencion.cerrar(1, self.ana, d["id"], "Listo")           # al cerrar sí termina
+        self.assertFalse(atencion.mensajes_para_cliente(1, SID, 0, "9.9.9.9")["abierta"])
+
     def test_la_nota_de_solucion_no_se_le_muestra_al_cliente(self):
         self.chat("quiero hablar con una persona")
         self.chat("Pedro")
