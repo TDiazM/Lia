@@ -299,6 +299,19 @@ class TestMejorasAsistente(BaseTest):
         self.assertIn("este mes", r["respuesta"])
         self.assertEqual(r["tarjetas"][0]["nombre"], "Microfibra 40x40")
 
+    def test_menos_vendidos_incluye_lo_que_no_se_vendio(self):
+        erp.crear_venta(1, self.u, {"metodo_pago": "efectivo", "items": [{"producto_id": self.mic["id"], "cantidad": 4}]}, self.adm.perms)
+        for frase in ("menos vendidos", "¿cuáles son los menos vendidos?", "productos que no se venden", "que se vende menos este mes", "productos sin ventas"):
+            r = interno.responder(self.adm, frase)
+            self.assertIn("menos se vendieron", r["respuesta"], frase)
+        r = interno.responder(self.adm, "menos vendidos")
+        nombres = [t["nombre"] for t in r["tarjetas"]]
+        self.assertNotIn("Microfibra 40x40", nombres[:1])                 # el más vendido no va primero
+        self.assertTrue(any(t["detalle"] == "sin ventas" for t in r["tarjetas"]))
+        self.assertIn("Más vendidos", r["sugerencias"])
+        self.assertIn("Menos vendidos", interno.responder(self.adm, "más vendidos")["sugerencias"])
+        self.assertIn("no tiene permiso", interno.responder(ctx("atencion", 3), "menos vendidos")["respuesta"])
+
     def test_avisos_al_abrir(self):
         erp.cerrar_caja(1, self.u, 10000)
         erp.ajustar_stock(1, self.u, self.sham["id"], 0, "prueba")

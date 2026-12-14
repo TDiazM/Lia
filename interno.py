@@ -463,7 +463,26 @@ def _mas_vendidos(c, per=None):
     if not top:
         return _r(f"En {titulo} no hay ventas registradas.")
     tarjetas = [{"nombre": t.get("nombre") or "—", "detalle": f"{t.get('unidades', 0)} unidad(es)"} for t in top[:5]]
-    return _r(f"Los más vendidos de {titulo}:", tarjetas=tarjetas)
+    return _r(f"Los más vendidos de {titulo}:", tarjetas=tarjetas, sugerencias=["Menos vendidos"])
+
+
+def _menos_vendidos(c, per=None):
+    """Los productos que menos se venden en el período (incluye los que no se vendieron nada)."""
+    if not _tiene(c, "ventas.ver"):
+        return _sin_permiso("ver las ventas")
+    import reportes
+    hoy = base.hoy()
+    desde = (base.ahora().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)).strftime("%Y-%m-%d")
+    titulo = "los últimos 7 días"
+    if per:
+        desde, hoy, titulo = per
+    rep = reportes.generar([c.emp], {"desde": desde, "hasta": hoy, "granularidad": "dia"}, {"ventas"})
+    menos = (rep.get("ventas") or {}).get("menos_vendidos") or []
+    if not menos:
+        return _r("Todavía no hay productos en el catálogo para comparar.")
+    tarjetas = [{"nombre": t.get("nombre") or "—",
+                 "detalle": "sin ventas" if not t.get("unidades") else f"{t.get('unidades', 0)} unidad(es)"} for t in menos[:5]]
+    return _r(f"Los que menos se vendieron en {titulo}:", tarjetas=tarjetas, sugerencias=["Más vendidos"])
 
 
 def _caja(c):
@@ -848,6 +867,8 @@ def responder(c, mensaje: str) -> dict:
 
     # Consultas del negocio
     per = _periodo(t)
+    if re.search(r"\bmenos vendid|\bmenos ventas\b|\bpoco vendid|\bmenor(?:es)? ventas?\b|\bsin ventas?\b|\bno se (?:ha )?vend|\bnada vendid|\bse vend\w* menos\b|\bvendemos menos\b|\bbaja rotacion\b|\bmenos rotacion\b|\bmenos salida\b", t):
+        return _menos_vendidos(c, per)
     if re.search(r"\bmas vendid|\btop\b|\bvendemos mas\b", t):
         return _mas_vendidos(c, per)
     if re.search(r"\bagotad|\bstock bajo\b|\bpoco stock\b|\balertas?\b|\bque falta\b|\bfaltan\b|\bpor reponer\b", t):
