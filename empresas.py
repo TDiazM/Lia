@@ -210,6 +210,16 @@ def guardar_config(actor: dict, empresa_id: int, datos: dict, ip: str = "") -> d
         if color and not _RE_COLOR.match(color):
             raise ErrorNegocio("Color: usa el formato #RRGGBB (ej: #283627).")
         cambios["asistente_color"] = color
+    if "respuestas_rapidas" in datos:
+        crudo = datos["respuestas_rapidas"]
+        if isinstance(crudo, str):
+            crudo = crudo.splitlines()
+        if not isinstance(crudo, list):
+            raise ErrorNegocio("Las respuestas rápidas deben ser una lista de frases.")
+        frases = [base.una_linea(x, "Respuesta rápida", 200) for x in crudo if isinstance(x, str) and x.strip()]
+        if len(frases) > 12:
+            raise ErrorNegocio("Puedes guardar hasta 12 respuestas rápidas.")
+        cambios["respuestas_rapidas"] = frases
     if not cambios:
         raise ErrorNegocio("No hay cambios para guardar.")
     cfg.update(cambios)

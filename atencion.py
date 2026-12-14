@@ -437,3 +437,85 @@ def cerrar(empresa_id: int, usuario: dict, did: int, solucion: str, ip: str = ""
                       (did, empresa_id, "sistema", "", "La atención terminó. Si necesitas algo más, escribe aquí: el asistente vuelve a ayudarte.", ahora))
         auditar(c, empresa_id, usuario, "derivacion.cerrar", "derivacion", did, {"solucion": solucion}, ip)
     return derivaciones.detalle(empresa_id, did)
+
+
+# ---------------------------------------------------------------- avisos, contexto del cliente, nombre y respuestas rápidas
+def avisos(empresa_id: int, usuario_id) -> dict:
+    """Qué necesita atención ahora: solicitudes nuevas sin tomar y clientes que respondieron y esperan al trabajador.
+    Solo ids, estados y el nombre que el cliente dio; no incluye el texto de los mensajes."""
+    with lectura() as c:
+        filas = c.execute(
+            "SELECT d.id, d.estado, d.canal, d.asignado_id, d.contacto_nombre, "
+            "(SELECT x.autor FROM derivacion_chat x WHERE x.derivacion_id=d.id AND x.autor IN ('cliente','trabajador') ORDER BY x.id DESC LIMIT 1) AS ultimo_autor, "
+            "(SELECT MAX(x.id) FROM derivacion_chat x WHERE x.derivacion_id=d.id AND x.autor='cliente') AS ultimo_cliente_id "
+            "FROM derivaciones d WHERE d.empresa_id=? AND d.estado IN ('pendiente','en_atencion','contactada') ORDER BY d.id DESC LIMIT 100",
+            (empresa_id,)).fetchall()
+    items, nuevas, respuestas = [], 0, 0
+    for f in filas:
+        mia = usuario_id is not None and f["asignado_id"] == usuario_id
+        if f["estado"] == "pendiente" and not f["asignado_id"]:
+            items.append({"id": f["id"], "tipo": "nueva", "mia": False, "nombre": f["contacto_nombre"] or "", "ultimo": 0})
+            nuevas += 1
+        elif f["estado"] in ("en_atencion", "contactada") and f["ultimo_autor"] == "cliente":
+            items.append({"id": f["id"], "tipo": "respuesta", "mia": mia, "nombre": f["contacto_nombre"] or "", "ultimo": f["ultimo_cliente_id"] or 0})
+            if mia or not f["asignado_id"]:
+                respuestas += 1
+    return {"items": items, "nuevas": nuevas, "respuestas": respuestas, "para_mi": nuevas + respuestas}
+
+
+def contexto_cliente(empresa_id: int, did: int) -> dict:
+    """El carrito que el cliente tiene en este momento en el chat (solo productos y precios), para atenderlo sin cambiar de pantalla."""
+    import plataforma
+    import sesiones_chat
+    with lectura() as c:
+        d = _propia(c, empresa_id, did)
+    vacio = {"carrito": [], "total": 0}
+    if d["canal"] != "web" or not es_sesion_viva(d["sesion"] or ""):
+        return vacio
+    try:
+        datos = sesiones_chat.cargar(plataforma.clave_sesion(empresa_id, d["sesion"]), sesiones_chat.vida_segundos())
+    except Exception:  # noqa: BLE001 - el contexto es un apoyo: si falla, el chat sigue
+        return vacio
+    carrito = (datos or {}).get("carrito") or []
+    lineas, total = {}, 0
+    for p in carrito:
+        try:
+            clave = str(p.get("id", p.get("nombre")))
+            precio = int(p.get("precio") or 0)
+            l = lineas.setdefault(clave, {"nombre": str(p.get("nombre", ""))[:120], "precio": precio, "cantidad": 0})
+            l["cantidad"] += 1
+            total += precio
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return {"carrito": list(lineas.values())[:30], "total": total}
+
+
+def corregir_nombre(empresa_id: int, usuario: dict, did: int, nombre, ip: str = "") -> dict:
+    """El trabajador corrige el nombre del cliente (por ejemplo cuando el bot guardó una palabra que no era un nombre)."""
+    nombre = base.una_linea(nombre, "Nombre", 100)
+    if len(nombre) < 2:
+        raise ErrorNegocio("Escribe el nombre del cliente.")
+    with transaccion() as c:
+        d = _propia(c, empresa_id, did)
+        antes = d["contacto_nombre"] or ""
+        c.execute("UPDATE derivaciones SET contacto_nombre=?, actualizada=? WHERE id=?", (nombre, ahora_iso(), did))
+        auditar(c, empresa_id, usuario, "derivacion.nombre", "derivacion", did, {"antes": antes, "despues": nombre}, ip)
+    return {"id": did, "contacto_nombre": nombre}
+
+
+RESPUESTAS_RAPIDAS_BASE = (
+    "Hola, ¿en qué te puedo ayudar?",
+    "Un momento, reviso el stock y te cuento.",
+    "¿Para qué vehículo o superficie lo necesitas?",
+    "Te recomiendo ese producto. Si quieres, lo agrego a tu cotización.",
+    "¿Me dejas tu teléfono o correo por si se corta el chat?",
+    "Gracias por escribirnos. Si necesitas algo más, aquí estamos.",
+)
+
+
+def respuestas_rapidas(empresa_id: int) -> list:
+    import empresas
+    lista = empresas.obtener_config(empresa_id).get("respuestas_rapidas")
+    if isinstance(lista, list) and any(isinstance(x, str) and x.strip() for x in lista):
+        return [x for x in lista if isinstance(x, str) and x.strip()][:12]
+    return list(RESPUESTAS_RAPIDAS_BASE)

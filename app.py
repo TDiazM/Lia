@@ -529,6 +529,23 @@ def _derivar(session_id: str, empresa_id: int, motivo: str, detalle: str, sesion
     return MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará."
 
 
+# Palabras que el cliente escribe como comando o búsqueda y que nunca son un nombre («carrito», «cotizar», «shampoo»…).
+_NO_NOMBRE = (SALUDOS | VER_CARRITO | VACIAR_CARRITO | _SI | _NO | NO_PRODUCTO | PALABRAS_VACIAS | {
+    "cotizar", "cotizacion", "cotizaciones", "cotiza", "carrito", "vaciar", "pdf", "enviar", "envio", "correo", "ver", "menu", "producto",
+    "productos", "precio", "precios", "stock", "shampoo", "champu", "cera", "microfibra", "esponja", "pulidor", "detailing", "tienda",
+    "persona", "humano", "cancelar", "cancela", "agregar", "quitar", "listo", "dale", "si", "no", "hablar", "atencion",
+})
+
+
+def _nombre_plausible(nombre: str) -> bool:
+    """Un nombre de persona: sin signos de pregunta ni números, y ninguna palabra que sea comando o producto."""
+    if "?" in nombre or "¿" in nombre:
+        return False
+    plano = "".join(ch for ch in unicodedata.normalize("NFD", nombre.lower()) if unicodedata.category(ch) != "Mn")
+    palabras = re.findall(r"[a-zñ']+", plano)
+    return bool(palabras) and not any(p in _NO_NOMBRE for p in palabras)
+
+
 def _datos_para_persona(texto: str):
     """Nombre (obligatorio) y, si los escribió, teléfono o correo. None si no se entiende un nombre."""
     c = _contacto_desde_texto(texto)
@@ -538,7 +555,7 @@ def _datos_para_persona(texto: str):
         nombre, tel, correo = texto, "", ""
         nombre = re.sub(r"\b(mi nombre es|me llamo|soy)\b", " ", nombre, flags=re.I)
         nombre = " ".join(re.sub(r"[^\w\sáéíóúñÁÉÍÓÚÑ'-]", " ", nombre).split())
-    if len(nombre) < 2 or len(nombre.split()) > 6 or any(ch.isdigit() for ch in nombre):
+    if len(nombre) < 2 or len(nombre.split()) > 6 or any(ch.isdigit() for ch in nombre) or not _nombre_plausible(nombre):
         return None
     return {"nombre": nombre[:100], "telefono": tel, "correo": correo}
 

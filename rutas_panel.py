@@ -514,6 +514,25 @@ def registrar(app):
         c = _contexto(request, "derivaciones.ver")
         return {"trabajadores": derivaciones.asignables(c.emp)}
 
+    @app.get(P + "/derivaciones/avisos")
+    @api
+    def deriv_avisos(request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return JSONResponse(atencion.avisos(c.emp, c.u.get("id")), headers={"Cache-Control": "no-store"})
+
+    @app.get(P + "/derivaciones/respuestas-rapidas")
+    @api
+    def deriv_respuestas_rapidas(request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return {"respuestas": atencion.respuestas_rapidas(c.emp)}
+
+    @app.put(P + "/derivaciones/respuestas-rapidas")
+    @api
+    def deriv_respuestas_rapidas_guardar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "chatbot.configurar", mutar=True)
+        empresas.guardar_config(c.u, c.emp, {"respuestas_rapidas": _cuerpo(datos).get("respuestas", [])}, c.ip)
+        return {"respuestas": atencion.respuestas_rapidas(c.emp)}
+
     @app.get(P + "/derivaciones/{did}")
     @api
     def deriv_ver(did: int, request: Request):
@@ -538,6 +557,18 @@ def registrar(app):
     def deriv_chat(did: int, request: Request):
         c = _contexto(request, "derivaciones.ver")
         return atencion.hilo(c.emp, did, request.query_params.get("desde"))
+
+    @app.get(P + "/derivaciones/{did}/contexto")
+    @api
+    def deriv_contexto(did: int, request: Request):
+        c = _contexto(request, "derivaciones.ver")
+        return atencion.contexto_cliente(c.emp, did)
+
+    @app.post(P + "/derivaciones/{did}/contacto")
+    @api
+    def deriv_corregir_nombre(did: int, request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        return atencion.corregir_nombre(c.emp, c.u, did, _cuerpo(datos).get("nombre", ""), c.ip)
 
     @app.post(P + "/derivaciones/{did}/mensaje")
     @api

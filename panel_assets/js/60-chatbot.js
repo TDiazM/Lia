@@ -58,7 +58,9 @@ function vChatbot() {
     if (cfg) {
       h += '<h3>Configuración del asistente</h3><div class="card"><form class="form2" id="cb-cfg"><label>Nombre del asistente<input id="cb-n" maxlength="60" value="' + esc(cfg.asistente_nombre) + '"></label><label>Color del chatbot (botón y encabezado del chat)<span class="row" style="gap:8px;flex-wrap:nowrap"><input type="color" id="cb-cp" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(cfg.asistente_color || '') ? cfg.asistente_color : '#5E7A5D') + '" style="width:56px;padding:2px;height:38px;flex:none"><input id="cb-c" maxlength="20" value="' + esc(cfg.asistente_color) + '" placeholder="#5E7A5D"></span></label>' +
         '<label style="grid-column:1/-1">Mensaje de bienvenida<textarea id="cb-b" rows="2" maxlength="300">' + esc(cfg.asistente_bienvenida) + '</textarea></label><div style="grid-column:1/-1"><div id="cb-m"></div><button class="btn" type="submit">Guardar configuración</button></div></form>' +
-        '</div>';
+        '</div>' +
+        '<h3>Respuestas rápidas para el equipo</h3><div class="card"><p class="sub" style="margin:0 0 10px">Frases que tu equipo puede insertar con un clic al conversar con un cliente. Una por línea (hasta 12). Si las dejas vacías se usan las de base.</p>' +
+        '<form class="form" id="cb-rap"><textarea id="cb-rap-t" rows="6" maxlength="2600" aria-label="Respuestas rápidas"></textarea><div id="cb-rap-m"></div><div><button class="btn" type="submit">Guardar respuestas rápidas</button></div></form></div>';
     }
     if (sinResp) {
       h += '<h3>Preguntas sin respuesta</h3><div class="card"><p class="sub" style="margin:0 0 10px">Lo que los clientes buscaron y el asistente no encontró. Sirve para saber qué productos conviene agregar al catálogo.</p>' + tabla(['Pregunta del cliente', '#Veces', 'Tipo', 'Última vez'], sinResp.items.map(function (x) {
@@ -84,6 +86,15 @@ function vChatbot() {
       enlazarSeguir();
       var cp = $('cb-cp'), ct = $('cb-c');
       if (cp && ct) { cp.addEventListener('input', function () { ct.value = cp.value.toUpperCase(); }); ct.addEventListener('input', function () { if (/^#[0-9a-fA-F]{6}$/.test(ct.value)) cp.value = ct.value; }); }
+      var fr = $('cb-rap');
+      if (fr) {
+        get('/derivaciones/respuestas-rapidas').then(function (r) { $('cb-rap-t').value = (r.respuestas || []).join('\n'); }, function () { });
+        fr.addEventListener('submit', function (e) {
+          e.preventDefault();
+          api('PUT', '/derivaciones/respuestas-rapidas', { respuestas: $('cb-rap-t').value.split('\n') }).then(function (r) { $('cb-rap-t').value = r.respuestas.join('\n'); $('cb-rap-m').innerHTML = '<div class="ok">Respuestas guardadas.</div>'; },
+            function (er) { $('cb-rap-m').innerHTML = '<div class="aviso">' + esc(er.message) + '</div>'; });
+        });
+      }
       var f = $('cb-cfg');
       if (f) f.addEventListener('submit', function (e) {
         e.preventDefault();

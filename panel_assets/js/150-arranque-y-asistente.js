@@ -5,7 +5,7 @@
 // ------------------------------------------------------------ navegación y arranque
 var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, contacto: vContacto, canales: vCanales, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
 function cargar() {
-  var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas(); refrescarPedidosResumen();
+  var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas(); refrescarPedidosResumen(); refrescarAvisos();
   Promise.resolve().then(function () { return VISTAS[seccion](); }).then(function (html) {
     if (mi !== seq) return; $vista.innerHTML = html; window.scrollTo(0, 0); prepararFechas($vista);
   }, function (e) { if (mi === seq) $vista.innerHTML = e.status === 403 ? '<div class="aviso"><b>Sin permiso.</b> ' + esc(e.message) + '</div>' : '<div class="aviso"><b>No se pudo cargar.</b> ' + esc(e.message) + '</div>'; });
@@ -21,7 +21,7 @@ function refrescarAlertas() {      // número de productos agotados o con stock 
   get('/inventario/alertas').then(function (a) { var n = a.agotados.length + a.bajos.length; if (n !== alertasN) { alertasN = n; pintarMenu(); } }, function () { });
 }
 function pintarMenu() {
-  $('menu').innerHTML = ctx.secciones.map(function (s) { return '<button data-s="' + esc(s.id) + '"' + (s.id === seccion ? ' aria-current="page"' : '') + '>' + esc(s.etiqueta) + (s.id === 'inventario' && alertasN ? '<span class="nb" title="Productos agotados o con stock bajo">' + alertasN + '</span>' : '') + (s.id === 'pedidos' && pedResumen.pendientes ? '<span class="nb" title="Pedidos esperando al equipo">' + pedResumen.pendientes + '</span>' : '') + '</button>'; }).join('');
+  $('menu').innerHTML = ctx.secciones.map(function (s) { return '<button data-s="' + esc(s.id) + '"' + (s.id === seccion ? ' aria-current="page"' : '') + '>' + esc(s.etiqueta) + (s.id === 'inventario' && alertasN ? '<span class="nb" title="Productos agotados o con stock bajo">' + alertasN + '</span>' : '') + (s.id === 'flujo' && avisosAt.para_mi ? '<span class="nb" title="Solicitudes que esperan tu atención">' + avisosAt.para_mi + '</span>' : '') + (s.id === 'pedidos' && pedResumen.pendientes ? '<span class="nb" title="Pedidos esperando al equipo">' + pedResumen.pendientes + '</span>' : '') + '</button>'; }).join('');
   Array.prototype.forEach.call($('menu').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { irA(b.getAttribute('data-s')); }); });
 }
 function pintarEncabezado() {

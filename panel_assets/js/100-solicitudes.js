@@ -6,18 +6,25 @@
 var derFiltros = { estado: 'abiertas' }, derPag = 1;
 function etiquetaEstado(e) { return '<span class="badge ' + (e === 'pendiente' ? 'b-rojo' : e === 'cerrada' ? 'b-gris' : e === 'en_atencion' ? 'b-ama' : '') + '">' + punto(e) + esc(ESTADO_DER[e] || e) + '</span>'; }
 function vFlujo() {
-  return get('/derivaciones', { por_pagina: 100, estado: '' }).then(function (r) {
+  return Promise.all([get('/derivaciones', { por_pagina: 100, estado: '' }), get('/derivaciones/avisos').catch(function () { return null; })]).then(function (rr) {
+    var r = rr[0]; if (rr[1] && Array.isArray(rr[1].items)) avisosAt = rr[1];
     var cols = ['pendiente', 'en_atencion', 'contactada', 'cerrada'], por = {};
     cols.forEach(function (c) { por[c] = []; });
     r.items.forEach(function (d) { if (por[d.estado]) por[d.estado].push(d); });
-    var h = '<h2>Flujo de atención</h2><p class="sub">Solicitudes de clientes que pidieron hablar con una persona, ordenadas por estado. Haz clic en una tarjeta para atenderla. Las cerradas muestran las más recientes.</p>' +
+    var h = '<h2>Flujo de atención</h2><p class="sub">Solicitudes de clientes que pidieron hablar con una persona, ordenadas por estado. Haz clic en una tarjeta para atenderla. Las cerradas muestran las más recientes. Se actualiza sola.</p>' +
+      '<div class="row" style="margin:0 0 10px"><button class="btn sec chico" id="fl-sonido" type="button">' + (sonidoActivo() ? '🔔 Sonido de avisos: activado' : '🔕 Sonido de avisos: apagado') + '</button></div>' +
       '<div class="tablero">' + cols.map(function (c) {
         var items = c === 'cerrada' ? por[c].slice(0, 10) : por[c];
         return '<div class="col"><h4>' + esc(ESTADO_DER[c]) + ' (' + por[c].length + ')</h4>' + (items.length ? items.map(function (d) {
-          return '<div class="tarjeta" data-d="' + d.id + '" tabindex="0"><b>#' + d.id + ' · ' + esc(d.motivo_etiqueta) + '</b><br>' + esc(d.contacto_nombre || 'Sin nombre') + '<br><small>' + esc(CANAL[d.canal] || d.canal) + ' · ' + fecha(d.creada) + (d.asignado_nombre ? ' · ' + esc(d.asignado_nombre) : '') + '</small></div>';
+          var av = avisoDe(d.id), etq = av ? '<span class="etq ' + (av.tipo === 'nueva' ? 'nueva' : 'resp') + '">' + (av.tipo === 'nueva' ? '🆕 Nueva' : '💬 Cliente respondió') + '</span>' : '';
+          return '<div class="tarjeta' + (av && (av.tipo === 'nueva' || av.mia) ? ' espera' : '') + '" data-d="' + d.id + '" tabindex="0">' + etq + '<b>#' + d.id + ' · ' + esc(d.motivo_etiqueta) + '</b><br>' + esc(d.contacto_nombre || 'Sin nombre') + '<br><small>' + esc(CANAL[d.canal] || d.canal) + ' · ' + fecha(d.creada) + (d.asignado_nombre ? ' · ' + esc(d.asignado_nombre) : '') + '</small></div>';
         }).join('') : '<div class="vacio" style="padding:8px">Nada aquí</div>') + '</div>';
       }).join('') + '</div>';
-    setTimeout(function () { enlazarTarjetas(); }, 0);
+    setTimeout(function () {
+      enlazarTarjetas();
+      var bs = $('fl-sonido');
+      if (bs) bs.addEventListener('click', function () { fijarSonido(!sonidoActivo()); bs.textContent = sonidoActivo() ? '🔔 Sonido de avisos: activado' : '🔕 Sonido de avisos: apagado'; if (sonidoActivo()) pitido(); });
+    }, 0);
     return h;
   });
 }
@@ -81,7 +88,7 @@ function detalleDerivacion(id) {
     var yo = ctx.usuario.id, abierta = d.estado !== 'cerrada', web = d.canal === 'web', mia = d.asignado_id === yo;
     var tel = String(d.contacto_telefono || '').replace(/[^\d+]/g, '');
     var html = '<dl><dt>Estado</dt><dd>' + etiquetaEstado(d.estado) + '</dd><dt>Fecha y hora</dt><dd>' + fecha(d.creada) + '</dd><dt>Canal de origen</dt><dd>' + esc(CANAL[d.canal] || d.canal) + '</dd><dt>Motivo</dt><dd>' + esc(d.motivo_etiqueta) + (d.detalle ? ' · ' + esc(d.detalle) : '') +
-      '</dd><dt>Contacto</dt><dd>' + esc(d.contacto_nombre || 'Sin nombre') + (d.contacto_telefono ? ' · ' + esc(d.contacto_telefono) : '') + (d.contacto_correo ? ' · ' + esc(d.contacto_correo) : '') + (!d.contacto_telefono && !d.contacto_correo ? ' <small>(no dejó teléfono ni correo)</small>' : '') +
+      '</dd><dt>Contacto</dt><dd>' + esc(d.contacto_nombre || 'Sin nombre') + (gest && abierta ? ' <button class="btn sec chico" id="dd-nombre" type="button" title="Corregir el nombre del cliente">✏️ Corregir nombre</button>' : '') + (d.contacto_telefono ? ' · ' + esc(d.contacto_telefono) : '') + (d.contacto_correo ? ' · ' + esc(d.contacto_correo) : '') + (!d.contacto_telefono && !d.contacto_correo ? ' <small>(no dejó teléfono ni correo)</small>' : '') +
       '</dd><dt>Trabajador asignado</dt><dd>' + esc(d.asignado_nombre || 'Sin asignar') + '</dd>' + (d.solucion ? '<dt>Solución</dt><dd>' + esc(d.solucion) + '</dd>' : '') + '</dl>';
     var acciones = '';
     if (gest && abierta && !d.asignado_id) acciones += '<button class="btn" id="dd-tomar">Tomar esta solicitud</button>';
@@ -89,8 +96,8 @@ function detalleDerivacion(id) {
     if (tel.length >= 6 && abierta) acciones += '<a class="btn sec" id="dd-llamar" href="tel:' + esc(tel) + '">📞 Llamar a ' + esc(d.contacto_telefono) + '</a>';
     if (acciones) html += '<div class="row" style="margin:10px 0">' + acciones + '</div>';
     if (web) {
-      html += '<h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
-      if (gest && abierta && mia) html += '<div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
+      html += '<div id="dd-ctx"></div><h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
+      if (gest && abierta && mia) html += '<div class="rapidas" id="dd-rap" aria-label="Respuestas rápidas"></div><div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
       else if (abierta) html += '<div class="nota" style="margin-top:8px">' + (d.asignado_id ? 'Solo quien tiene asignada la solicitud puede responder.' : 'Toma la solicitud para responder al cliente.') + '</div>';
       if (gest && abierta && mia) html += '<h3>Cerrar la solicitud</h3><div class="envio"><input id="dd-solucion" maxlength="500" placeholder="¿Cómo se resolvió? (queda anotado)" aria-label="Solución"><button class="btn sec" id="dd-cerrar-sol">Cerrar solicitud</button></div><div id="dd-solmsg"></div>';
     }
@@ -120,6 +127,33 @@ function detalleDerivacion(id) {
       var caja = m.querySelector('#dd-hilo'), ultimo = 0;
       pintarHilo(caja, hilo.mensajes); hilo.mensajes.forEach(function (x) { if (x.id > ultimo) ultimo = x.id; });
       var enviar = m.querySelector('#dd-enviar'), texto = m.querySelector('#dd-texto');
+      // carrito del cliente junto al chat (se actualiza con el chat)
+      var cx = m.querySelector('#dd-ctx');
+      var cargarCtx = function () {
+        if (!cx) return;
+        get('/derivaciones/' + id + '/contexto').then(function (r) {
+          cx.innerHTML = (r.carrito || []).length ? '<div class="ctx"><b>🛒 Carrito del cliente</b><ul>' + r.carrito.map(function (p) { return '<li>' + esc(p.cantidad) + ' × ' + esc(p.nombre) + ' — ' + clp(p.precio * p.cantidad) + '</li>'; }).join('') + '</ul><b>Total: ' + clp(r.total) + '</b></div>' : '<div class="nota">🛒 El cliente todavía no tiene productos en el carrito.</div>';
+        }, function () { });
+      };
+      cargarCtx();
+      // respuestas rápidas: insertan la frase en el cuadro de texto para revisarla antes de enviar
+      var rap = m.querySelector('#dd-rap');
+      if (rap && texto) get('/derivaciones/respuestas-rapidas').then(function (r) {
+        (r.respuestas || []).forEach(function (t) {
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = t.length > 40 ? t.slice(0, 38) + '…' : t; b.title = t;
+          b.addEventListener('click', function () { texto.value = (texto.value ? texto.value + ' ' : '') + t; texto.focus(); });
+          rap.appendChild(b);
+        });
+      }, function () { });
+      var bn = m.querySelector('#dd-nombre');
+      if (bn) bn.addEventListener('click', function () {
+        var f = modal('Corregir nombre del cliente', '<form class="form"><label>Nombre<input id="nn" maxlength="100" value="' + esc(d.contacto_nombre || '') + '" required></label><div id="nn-m"></div><div class="row"><button class="btn" type="submit">Guardar</button></div></form>');
+        f.querySelector('form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          api('POST', '/derivaciones/' + id + '/contacto', { nombre: f.querySelector('#nn').value }).then(function () { f.cerrar(); toast('Nombre actualizado'); reabrir(); if (seccion === 'flujo') cargar(); },
+            function (er) { f.querySelector('#nn-m').innerHTML = '<div class="aviso">' + esc(er.message) + '</div>'; });
+        });
+      });
       if (enviar) {
         var mandar = function () {
           var t = texto.value.trim(); if (!t) return;
@@ -136,6 +170,7 @@ function detalleDerivacion(id) {
         var reloj = setInterval(function () {
           if (!document.body.contains(m)) { clearInterval(reloj); return; }
           if (document.hidden) return;
+          cargarCtx();
           get('/derivaciones/' + id + '/chat').then(function (h) {
             var ult = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : 0;
             if (ult !== ultimo) { ultimo = ult; pintarHilo(caja, h.mensajes); }

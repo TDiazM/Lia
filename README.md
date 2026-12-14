@@ -299,6 +299,14 @@ consultas públicas tienen límite de frecuencia (40 por minuto por IP y sesión
 
 Antes de actualizar una base con datos: `python respaldo.py` (copia de SQLite, o `pg_dump` si existe `DATABASE_URL`) y se guarda en `respaldos/`.
 
+## Atención en vivo: ayudas para el trabajador
+- **Nombre del cliente:** el bot ya no acepta como nombre palabras como «carrito», «cotizar» o «shampoo»; vuelve a preguntar. Si igual queda mal, el trabajador lo corrige con «✏️ Corregir nombre» (queda en la auditoría).
+- **Avisos:** en Flujo de atención las tarjetas con una solicitud nueva o un cliente que respondió se destacan («🆕 Nueva», «💬 Cliente respondió»), el menú muestra un número, el título de la pestaña también, suena un tono corto (se apaga con el botón del tablero) y el tablero se actualiza solo cada 8 segundos. Los avisos solo llevan números y estados, nunca el texto de los mensajes.
+- **Carrito junto al chat:** la ventana de la solicitud muestra los productos y el total del carrito del cliente.
+- **Respuestas rápidas:** frases que se insertan con un clic en el cuadro de texto (el trabajador las revisa antes de enviar). El administrador de la empresa las edita en Chatbot → «Respuestas rápidas para el equipo».
+- La conversación sigue abierta mientras la solicitud esté en Pendiente, En atención o Contactada; termina al cerrarla.
+Pruebas: `tests/test_atencion_mejoras.py`.
+
 ## Registro de errores y aviso por correo
 Si algo falla en el servidor, `errores.py` guarda **solo datos técnicos**: tipo de error, ruta sin números ni códigos (`/api/pdf/{id}.pdf`), método, archivo y línea, y hora.
 **No guarda** mensajes del error, contenido enviado, cabeceras, IP, correos ni nombres de usuario. Se conserva 30 días. El administrador general lo ve en el panel (Canales → «Errores del sistema»).
