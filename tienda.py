@@ -58,6 +58,39 @@ def _foto(nombre):
     return "/img/productos/" + archivo if archivo else None
 
 
+# Tipo de producto para el filtro de la tienda cuando no tiene categoría asignada: se deduce del nombre.
+# Gana la primera regla que coincide, así que el orden importa.
+TIPOS = [(t, re.compile(r)) for t, r in (
+    ("Aromatizantes", r"ambientador|aromatizante|aroma|fragancia|odorizante|perfume|re-? ?fresh|scent|olor"),
+    ("Kits y sets", r"\bkit\b|\bpack\b|combo|\bset\b"),
+    ("Pads y discos", r"\bpads?\b|\bdisco?\b|\bdisc\b|boina|backing|finishing \d|cutting \d|polishing \d"),
+    ("Máquinas y equipos", r"pulidora|lijadora|aspiradora|hidrolavadora|maquina pulidora|cargador|compresor|sopladora|lampara|linterna|foco de|medidor|voltimetro"),
+    ("Accesorios para el auto", r"cubre|funda|tapa ?ruedas?|tapa de rueda|juego de tapa|barra porta|pulpo|correa|elastico|moldura|tira decor|terminal|soporte|espejo|piso|cable|antena|plumilla|coupling|acople"),
+    ("Microfibras y toallas", r"microfibra|\bpano\b|toalla|towel|cloth|gamuza|chamois|workhorse|wolly mammoth"),
+    ("Cepillos y aplicadores", r"cepillo|escova|brocha|brush|guante|mitt|aplicador|applicator|esponja|balde|bucket|pulverizador|sprayer|atomizador|gatillo|trigger \+|bottle|botella|pistola|dosificador|swabs|tool|organizador|banqueta|dirt trap|cinta|masking"),
+    ("Pulido y descontaminación", r"pulidor|pulir|pulido|polish|compound|compuesto|\bcut\b|cutmax|cutting|finish\b|barra descontamin|descontamin|clay|decon|iron|scratch|v-?cut|sand"),
+    ("Vidrios", r"vidrio|vidro|parabrisas|glass|anti ?fog|antiempan|cristal|vision clara"),
+    ("Llantas, neumáticos y motor", r"llanta|neumatico|rueda|wheel|tire|pneu|motor\b|engine|undercarriage|mudder|gomas"),
+    ("Interior y plásticos", r"interior|tapiz|tapice|estofado|cuero|leather|plast|alfombra|carpet|textil|tablero|apc|multiuso|multi|all purpose|trim|innerclean|silicona"),
+    ("Ceras y protectores", r"cera|\bwax\b|sellador|sealant|seal\b|ceramic|coating|sio2|grafeno|protect|detailer|shine|gloss|dressing|renovador|restaur|hydro"),
+    ("Shampoos y lavado", r"shampoo|lavado|\bwash\b|\blava|snow|foam|espuma|jabon|limpiador|limpia|cleaner|clean|degreaser|desengras|desincrust|removedor|remover"),
+)]
+
+
+def tipo_de(nombre, categoria="") -> str:
+    """La categoría del producto; si no tiene, el tipo deducido de su nombre («Otros» si ninguna regla coincide)."""
+    if (categoria or "").strip():
+        return categoria.strip()
+    n = plegar(nombre)
+    return next((t for t, r in TIPOS if r.search(n)), "Otros")
+
+
+def _tipos_activos(c, empresa_id: int) -> list:
+    """[(id, tipo)] de los productos activos."""
+    filas = c.execute("SELECT id, nombre, categoria FROM erp_productos WHERE empresa_id=? AND estado='activo'", (empresa_id,)).fetchall()
+    return [(x["id"], tipo_de(x["nombre"], x["categoria"])) for x in filas]
+
+
 def _publico(f) -> dict:
     stock = f["stock"] if f["stock_inicializado"] else 0
     disponible = bool(f["stock_inicializado"]) and stock > 0
@@ -67,7 +100,7 @@ def _publico(f) -> dict:
         texto = f"Quedan {stock}"
     else:
         texto = "Disponible"
-    return {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"], "categoria": f["categoria"], "marca": f["marca"],
+    return {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"], "categoria": tipo_de(f["nombre"], f["categoria"]), "marca": f["marca"],
             "disponible": disponible, "estado_texto": texto, "max": min(stock, MAX_UNIDADES_LINEA) if disponible else 0,
             "imagen": _foto(f["nombre"])}
 
@@ -75,10 +108,13 @@ def _publico(f) -> dict:
 def filtros(empresa_id: int) -> dict:
     """Categorías, marcas (con cuántos productos tiene cada una) y rango de precios, para armar los filtros."""
     with lectura() as c:
-        cats = c.execute("SELECT categoria n, COUNT(*) k FROM erp_productos WHERE empresa_id=? AND estado='activo' AND categoria<>'' GROUP BY categoria ORDER BY k DESC, categoria", (empresa_id,)).fetchall()
+        cats = {}
+        for _, t in _tipos_activos(c, empresa_id):
+            cats[t] = cats.get(t, 0) + 1
         marcas = c.execute("SELECT marca n, COUNT(*) k FROM erp_productos WHERE empresa_id=? AND estado='activo' AND marca<>'' GROUP BY marca ORDER BY marca COLLATE NOCASE", (empresa_id,)).fetchall()
         rango = c.execute("SELECT MIN(precio) a, MAX(precio) b, COUNT(*) n FROM erp_productos WHERE empresa_id=? AND estado='activo'", (empresa_id,)).fetchone()
-    return {"categorias": [{"nombre": x["n"], "cantidad": x["k"]} for x in cats], "marcas": [{"nombre": x["n"], "cantidad": x["k"]} for x in marcas],
+    orden = sorted(cats.items(), key=lambda x: (x[0] == "Otros", -x[1], x[0]))      # «Otros» siempre al final
+    return {"categorias": [{"nombre": n, "cantidad": k} for n, k in orden], "marcas": [{"nombre": x["n"], "cantidad": x["k"]} for x in marcas],
             "precio_min": rango["a"] or 0, "precio_max": rango["b"] or 0, "total": rango["n"] or 0}
 
 
@@ -87,10 +123,12 @@ def productos(empresa_id: int, f: dict) -> dict:
     for token in re.findall(r"\w+", plegar(str(f.get("q") or "")[:100]))[:6]:
         donde.append("busqueda LIKE ? ESCAPE '\\'")
         params.append(_like(token))
-    categoria = str(f.get("categoria") or "").strip()[:80]
-    if categoria:
-        donde.append("categoria = ? COLLATE NOCASE")
-        params.append(categoria)
+    elegidas = {plegar(x.strip()) for x in str(f.get("categoria") or "")[:1000].split("|") if x.strip()}     # varias: «A|B»
+    if elegidas:
+        with lectura() as c:
+            ids = [i for i, t in _tipos_activos(c, empresa_id) if plegar(t) in elegidas]
+        donde.append("id IN (" + ",".join("?" * len(ids)) + ")" if ids else "1 = 0")
+        params += ids
     marca = str(f.get("marca") or "").strip()[:80]
     if marca:
         donde.append("marca = ? COLLATE NOCASE")
