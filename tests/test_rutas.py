@@ -367,18 +367,24 @@ class TestTiendaRutas(RutasBase):
 
     def test_empresa_inexistente_da_404(self):
         self.assertEqual(self.codigo("GET", "/api/tienda/productos", query="empresa=noexiste"), 404)
-        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"empresa": "noexiste", "nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}), 404)
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"empresa": "noexiste", "nombre": "Ana", "acepta_privacidad": True, "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}), 404)
 
     def test_pedido_publico_crea_la_venta(self):
-        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
+        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "acepta_privacidad": True, "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
         self.assertEqual(r["total"], 20000)
         self.assertEqual(erp.obtener_producto(1, self.p["id"])["stock"], 48)
 
     def test_origen_distinto_rechazado(self):
-        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}, origen="http://malo.example"), 403)
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "acepta_privacidad": True, "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}, origen="http://malo.example"), 403)
+
+    def test_pedido_sin_aceptar_el_aviso_de_privacidad_se_rechaza(self):
+        datos = {"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos=datos), 422)
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={**datos, "acepta_privacidad": "si"}), 422)   # debe ser true de verdad
+        self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos={**datos, "acepta_privacidad": True}), 200)
 
     def test_limite_de_pedidos_por_ip_y_los_rechazados_no_cuentan(self):
-        ok = {"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}
+        ok = {"nombre": "Ana", "acepta_privacidad": True, "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 1}]}
         malo = {**ok, "contacto": "x"}
         for _ in range(8):                                                     # pedidos con error no gastan el cupo
             self.assertEqual(self.codigo("POST", "/api/tienda/pedido", datos=malo), 422)
@@ -399,7 +405,7 @@ class TestPedidosPanelRutas(RutasBase):
         rutas_panel._PEDIDOS_IP.clear()
         u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
         self.p = erp.crear_producto(1, u, {"codigo": "P1", "nombre": "Cera Pedido", "precio": 10000, "stock": 20})
-        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
+        r = self.llamar("POST", "/api/tienda/pedido", datos={"nombre": "Ana", "acepta_privacidad": True, "contacto": "ana@correo.cl", "items": [{"id": self.p["id"], "cantidad": 2}]})
         self.numero = r["numero"]
         self.adm = self.token(self.usuario("jefe", "cliente"))
         self.vend = self.token(self.usuario("vend", "vendedor"))

@@ -388,3 +388,13 @@ Pruebas: `tests/test_ia.py` (sin red, el envío se simula). Nota: la conexión r
    ```
    Necesita unos 4 GB de RAM libres para `qwen2.5:3b`; en un servidor pequeño usa `LIA_IA_MODELO=qwen2.5:1.5b`. Sin GPU responde en varios segundos; si tarda más de 25 s, el chat usa la respuesta de siempre. `LIA_IA_URL` cambia la dirección (por defecto `http://127.0.0.1:11434`).
 3. **Anthropic (de pago por uso):** con `LIA_IA_CLAVE`, como se explicó arriba.
+
+## Privacidad de datos personales (Ley 21.719) — `privacidad.py`
+> Los textos son un **borrador técnico**: debe revisarlos un abogado antes de publicarlos como definitivos.
+
+- **Aviso público:** `/privacidad?empresa=pits` (y `/api/privacidad`). Cada empresa puede poner su responsable y correo en el panel → **Privacidad**.
+- **Consentimiento:** el formulario de la página y el pedido de la tienda exigen marcar «Acepto…» (el servidor también lo exige). El chat agrega una línea de aviso cada vez que pide datos. En cada registro queda la fecha y la versión del aviso aceptado (`consentimiento_en`, `aviso_version`).
+- **Plazos de conservación** (se pueden cambiar con `LIA_RET_<CLAVE>` o en `config.json` → `retencion`; mínimo 7 y máximo 3650 días): conversaciones 90 d · solicitudes cerradas 180 d · solicitudes abiertas 365 d · correo de cotizaciones 90 d · pedidos retirados 90 d · formulario de la página 365 d · frases no entendidas 90 d · búsquedas sin resultado 180 d.
+- **Limpieza automática:** al iniciar y cada 6 horas se anonimiza o borra lo vencido (las ventas se conservan, sin nombre ni contacto). Queda registro en `privacidad_log` y se puede ejecutar a mano desde el panel.
+- **Derechos de las personas:** en el panel (permiso `privacidad.gestionar`, rol cliente) se busca por correo o teléfono, se descarga una copia en JSON o se borran los datos. Queda auditado sin guardar el dato. Desde el chat, la persona escribe «borrar mis datos» o «privacidad».
+- El administrador general no ve ni gestiona datos de las empresas.

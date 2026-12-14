@@ -36,6 +36,7 @@ import erp
 import errores
 import ia
 import plataforma
+import privacidad
 import rutas_panel
 import sesiones_chat
 import tienda
@@ -176,6 +177,7 @@ if _al_iniciar:
     def _iniciar_vigilante():
         """Cada 30 s revisa las solicitudes que nadie ha tomado en 5 minutos y avisa a los trabajadores."""
         atencion.iniciar_vigilante()
+        privacidad.iniciar_limpieza_diaria()          # borra o anonimiza datos personales vencidos (ver privacidad.py)
 
 
 def _vida_sesion() -> float:
@@ -517,6 +519,8 @@ def _derivar(session_id: str, empresa_id: int, motivo: str, detalle: str, sesion
         print(f"[derivaciones] no se pudo registrar: {e}")
         return "No pude registrar tu solicitud en este momento. Inténtalo de nuevo en unos minutos."
     sesion["esperando_contacto"] = not (contacto and any(contacto.values()))
+    if contacto and any(contacto.values()) and r.get("id"):
+        privacidad.consentir("derivaciones", "id", r["id"])          # los datos se entregaron después de ver el aviso del chat
     if r.get("ya_existia") and not contacto:
         return "Tu solicitud ya está registrada y pendiente de revisión por el equipo. Si quieres, escribe tu nombre y un teléfono o correo."
     if contacto and contacto.get("nombre") and motivo == "usuario_solicita_persona":
@@ -686,6 +690,8 @@ def _enviar_cotizacion(session_id: str, empresa_id: int, sesion: dict, correo: s
     if cot_id:
         try:
             plataforma.anotar_envio_cotizacion(cot_id, correo if estado == "enviado" else "", estado)
+            if estado == "enviado":
+                privacidad.consentir("cotizaciones", "id", cot_id)
         except Exception as e:  # noqa: BLE001
             print(f"[plataforma] no se pudo anotar el envío: {type(e).__name__}")
     if estado == "enviado":
@@ -697,7 +703,8 @@ def _enviar_cotizacion(session_id: str, empresa_id: int, sesion: dict, correo: s
 def procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str = ""):
     """Devuelve (respuesta, nombre_pdf_o_None). Al terminar guarda la sesión en la base de datos."""
     try:
-        return _procesar_mensaje(session_id, texto, empresa_id, ip)
+        respuesta, pdf = _procesar_mensaje(session_id, texto, empresa_id, ip)
+        return privacidad.con_aviso(respuesta, empresa_id), pdf
     finally:
         guardar_sesion(obtener_sesion(session_id, empresa_id))
 
@@ -708,6 +715,25 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
     opciones = sesion["ultimas_opciones"]
     texto_n = plegar(texto).strip()
     palabras = re.findall(r"\w+", texto_n)
+
+    # Derechos de privacidad: «borrar mis datos» y «privacidad» se atienden antes que cualquier otra cosa
+    if privacidad.pide_borrar_datos(texto_n):
+        try:
+            borrados = privacidad.borrar_de_sesion(empresa_id, session_id)
+        except Exception as e:  # noqa: BLE001
+            print(f"[privacidad] no se pudo borrar: {type(e).__name__}")
+            return "No pude borrar tus datos en este momento. Inténtalo de nuevo o escribe al correo indicado en el aviso de privacidad.", None
+        for k in ("esperando_nombre", "esperando_contacto", "ofrecer_derivar", "esperando_correo_cot", "consulta_sin_resultado", "motivo_derivar", "ultima_cotizacion"):
+            sesion.pop(k, None)
+        carrito.clear()
+        opciones.clear()
+        sesion["historial"] = []
+        return ("🗑️ Listo. Eliminé los datos de contacto, la conversación y el carrito de esta sesión"
+                + (f" ({borrados} registro(s) asociados)." if borrados else ".")
+                + " Si dejaste tus datos en otro momento, indícame el correo o teléfono por escrito a la tienda y lo eliminan."), None
+    if privacidad.pide_privacidad(texto_n):
+        return ("🔒 Solo pedimos tus datos cuando hace falta (por ejemplo, para que una persona del equipo te responda) y los borramos pasado un tiempo. "
+                f"Aviso completo: /privacidad?empresa={privacidad.codigo_de(empresa_id)}. Para eliminar lo que dejaste en esta conversación escribe «borrar mis datos»."), None
 
     sesion.pop("_tarjetas", None)       # solo la búsqueda de este mensaje puede dejar tarjetas
     hist = sesion.setdefault("historial", [])
@@ -1073,6 +1099,25 @@ def plataforma_panel():
 @app.get("/login")
 def login_pagina():
     return _archivo_html(LOGIN_PATH, "login.html")
+
+
+@app.get("/privacidad")
+def aviso_privacidad(empresa: str = "pits"):
+    """Aviso de privacidad público de una empresa (borrador para revisión legal)."""
+    import empresas
+    emp = empresas.id_por_codigo(empresa)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+    return HTMLResponse(privacidad.aviso_html(emp), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/privacidad")
+def api_aviso_privacidad(empresa: str = "pits"):
+    import empresas
+    emp = empresas.id_por_codigo(empresa)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+    return privacidad.aviso(emp)
 
 
 @app.get("/admin")

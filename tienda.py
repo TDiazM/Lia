@@ -161,6 +161,9 @@ def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
     with transaccion() as c:
         c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, nombre, contacto, estado, actualizado) VALUES (?,?,?,?,?,?)",
                   (v["id"], empresa_id, nombre, contacto, "por_preparar", ahora_iso()))
+        if datos.get("acepta_privacidad") is True:
+            import privacidad
+            privacidad.marcar_consentimiento(c, "tienda_pedidos", "venta_id", v["id"])
     return {"ok": True, "numero": v["numero"], "total": v["total"], "cliente": nombre, "contacto": contacto,
             "items": [{"nombre": i["nombre"], "cantidad": i["cantidad"], "precio": i["precio_unitario"], "subtotal": i["subtotal"]} for i in v["items"]],
             "mensaje": "Pedido registrado. Retíralo en la tienda indicando este número; el pago se realiza al retirar."}

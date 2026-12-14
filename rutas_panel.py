@@ -31,10 +31,11 @@ import errores
 import interno
 import permisos
 import plataforma
+import privacidad
 import reportes
 import tienda
 import usuarios_srv
-from base import ErrorNegocio
+from base import ErrorNegocio, transaccion as db_transaccion
 
 _ENVIOS = {}                 # ip -> instantes de las últimas solicitudes públicas de derivación
 _ENVIOS_LOCK = threading.Lock()
@@ -471,6 +472,45 @@ def registrar(app):
         cfg = empresas.guardar_config(c.u, c.emp, d, c.ip)
         return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
 
+    # ================================================================ privacidad de datos personales (Ley 21.719)
+    @app.get(P + "/privacidad")
+    @api
+    def privacidad_resumen(request: Request):
+        c = _contexto(request, "privacidad.gestionar")
+        return privacidad.resumen_panel(c.emp)
+
+    @app.put(P + "/privacidad")
+    @api
+    def privacidad_guardar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "privacidad.gestionar", mutar=True)
+        d = {k: v for k, v in _cuerpo(datos).items() if k in ("privacidad_responsable", "privacidad_correo")}
+        empresas.guardar_config(c.u, c.emp, d, c.ip)
+        return privacidad.resumen_panel(c.emp)
+
+    @app.post(P + "/privacidad/exportar")
+    @api
+    def privacidad_exportar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "privacidad.gestionar", mutar=True)
+        return privacidad.exportar(c.emp, _cuerpo(datos).get("contacto"), c.u, c.ip)
+
+    @app.post(P + "/privacidad/borrar")
+    @api
+    def privacidad_borrar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "privacidad.gestionar", mutar=True)
+        d = _cuerpo(datos)
+        if d.get("confirmar") is not True:
+            raise ErrorNegocio("Confirma que entiendes que el borrado no se puede deshacer.")
+        return privacidad.borrar(c.emp, d.get("contacto"), c.u, c.ip)
+
+    @app.post(P + "/privacidad/limpiar")
+    @api
+    def privacidad_limpiar(request: Request):
+        c = _contexto(request, "privacidad.gestionar", mutar=True)
+        res = privacidad.purgar()
+        with db_transaccion() as cur:
+            base.auditar(cur, c.emp, c.u, "privacidad.limpiar", "plazos", "", res, c.ip)
+        return {"limpieza": res, **privacidad.resumen_panel(c.emp)}
+
     # ================================================================ pedidos del tótem para la bodega (con sesión y permiso)
     # Antes eran públicas: cualquiera podía verlos, cambiarlos o borrarlos. Ahora cada empresa ve y gestiona solo los suyos.
     @app.get("/api/pedidos")
@@ -639,6 +679,8 @@ def registrar(app):
             if len(_PEDIDOS_IP) > 5000:
                 _PEDIDOS_IP.clear()
         d = _cuerpo(datos)
+        if d.get("acepta_privacidad") is not True:
+            raise HTTPException(status_code=422, detail="Para lanzar el pedido debes aceptar el aviso de privacidad.")
         try:
             return tienda.crear_pedido(_empresa_tienda(d.get("empresa")), d, ip)
         except ErrorNegocio:

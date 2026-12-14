@@ -288,6 +288,23 @@ CREATE TABLE IF NOT EXISTS asistente_no_entendido (
 );
 CREATE INDEX IF NOT EXISTS idx_asist_noent ON asistente_no_entendido(empresa_id, creado);
 
+CREATE TABLE IF NOT EXISTS privacidad_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ejecutada TEXT NOT NULL,
+    resumen TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS busquedas_sin_resultado (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    frase TEXT NOT NULL,
+    veces INTEGER NOT NULL DEFAULT 1,
+    primera TEXT NOT NULL,
+    ultima TEXT NOT NULL,
+    UNIQUE (empresa_id, frase)
+);
+CREATE INDEX IF NOT EXISTS idx_busq_sin ON busquedas_sin_resultado(empresa_id, veces);
+
 CREATE TABLE IF NOT EXISTS tienda_pedidos (
     venta_id INTEGER PRIMARY KEY REFERENCES erp_ventas(id),
     empresa_id INTEGER NOT NULL,
@@ -430,6 +447,10 @@ def migrar():
             _agregar_columna(c, "derivaciones", "escalada_en", "TEXT")
             _agregar_columna(c, "derivaciones", "contacto_pedido_en", "TEXT")
             _agregar_columna(c, "derivaciones", "solucion", "TEXT NOT NULL DEFAULT ''")
+            # Privacidad: cuándo y con qué versión del aviso se aceptó el tratamiento de los datos
+            for tabla in ("derivaciones", "tienda_pedidos", "cotizaciones", "solicitudes"):
+                _agregar_columna(c, tabla, "consentimiento_en", "TEXT")
+                _agregar_columna(c, tabla, "aviso_version", "TEXT NOT NULL DEFAULT ''")
 
             ahora = base.ahora_iso()
             if not c.execute("SELECT 1 FROM empresas LIMIT 1").fetchone():

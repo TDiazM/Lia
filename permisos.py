@@ -45,6 +45,7 @@ PERMISOS = {
     "derivaciones.gestionar": "Atender, asignar y cerrar solicitudes derivadas",
     "usuarios.gestionar": "Administrar los usuarios de la empresa",
     "config.editar": "Cambiar la configuración de la empresa",
+    "privacidad.gestionar": "Atender solicitudes de privacidad: ver plazos de conservación y exportar o borrar los datos de una persona",
 }
 
 # Solo el administrador general (no se pueden delegar a un rol de empresa)
@@ -54,7 +55,7 @@ PERMISOS_PLATAFORMA = {
 }
 
 # Siempre disponibles para quien los tenga en su rol, aunque la empresa no tenga ningún módulo
-SIN_MODULO = {"usuarios.gestionar", "config.editar"}
+SIN_MODULO = {"usuarios.gestionar", "config.editar", "privacidad.gestionar"}
 
 ROLES = {
     "admin": "Administrador general",
@@ -113,6 +114,7 @@ SECCIONES = [
     ("canales", "Canales y servicios", "plataforma.ver", None),
     ("clientes", "Clientes", "clientes.gestionar", None),
     ("usuarios", "Usuarios", "usuarios.gestionar", None),
+    ("privacidad", "Privacidad", "privacidad.gestionar", None),
     ("configuracion", "Configuración", "config.editar", None),
 ]
 

@@ -3,7 +3,7 @@
 // Estos archivos comparten el mismo ámbito (se cargan en orden desde panel.html): el orden importa.
 
 // ------------------------------------------------------------ navegación y arranque
-var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, contacto: vContacto, canales: vCanales, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, configuracion: vConfiguracion };
+var VISTAS = { inicio: vInicio, catalogo: vCatalogo, inventario: vInventario, compras: vCompras, ventas: vVentas, pedidos: vPedidos, contacto: vContacto, canales: vCanales, caja: vCaja, chatbot: vChatbot, flujo: vFlujo, seguimiento: vSeguimiento, reportes: vReportes, clientes: vClientes, usuarios: vUsuarios, privacidad: vPrivacidad, configuracion: vConfiguracion };
 function cargar() {
   var mi = ++seq; $vista.innerHTML = '<div class="vacio">Cargando…</div>'; refrescarAlertas(); refrescarPedidosResumen(); refrescarAvisos();
   Promise.resolve().then(function () { return VISTAS[seccion](); }).then(function (html) {

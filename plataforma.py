@@ -198,6 +198,7 @@ class ContactoEntrada(BaseModel):
     solucion: str = Field("todas", max_length=20)
     detalle: str = Field("", max_length=2000)
     sitio_web: str = Field("", max_length=200)   # campo trampa para robots: las personas lo dejan vacío
+    acepta_privacidad: bool = False              # la persona vio el aviso de privacidad y aceptó que usemos sus datos
 
 
 def _una_linea(txt: str, maximo: int) -> str:
@@ -301,6 +302,9 @@ def guardar_solicitud(data: ContactoEntrada) -> int:
              "pendiente" if correo_configurado() else "no_configurado"),
         )
         sol_id = cur.lastrowid
+    if getattr(data, "acepta_privacidad", False):
+        import privacidad
+        privacidad.consentir("solicitudes", "id", sol_id)
     if correo_configurado():
         threading.Thread(target=_enviar_correo, args=(sol_id, d), daemon=True).start()
     return sol_id
@@ -615,6 +619,8 @@ def registrar_rutas(app, catalogo_fn, config: dict, n_sinonimos_fn):
         if data.sitio_web.strip():            # un robot rellenó el campo trampa: se responde "ok" sin guardar
             return {"ok": True}
         ip = request.client.host if request.client else "?"
+        if not data.acepta_privacidad:
+            raise HTTPException(status_code=422, detail="Para enviar el formulario debes aceptar el aviso de privacidad.")
         if not _permitir_envio(ip):
             raise HTTPException(status_code=429, detail="Demasiadas solicitudes. Inténtalo más tarde.")
         guardar_solicitud(data)

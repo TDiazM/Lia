@@ -220,6 +220,13 @@ def guardar_config(actor: dict, empresa_id: int, datos: dict, ip: str = "") -> d
         if len(frases) > 12:
             raise ErrorNegocio("Puedes guardar hasta 12 respuestas rápidas.")
         cambios["respuestas_rapidas"] = frases
+    if "privacidad_responsable" in datos:
+        cambios["privacidad_responsable"] = base.una_linea(datos["privacidad_responsable"], "Responsable de los datos", 120)
+    if "privacidad_correo" in datos:
+        correo = base.una_linea(datos["privacidad_correo"], "Correo de privacidad", 150)
+        if correo and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", correo):
+            raise ErrorNegocio("Correo de privacidad: escribe un correo válido.")
+        cambios["privacidad_correo"] = correo
     if not cambios:
         raise ErrorNegocio("No hay cambios para guardar.")
     cfg.update(cambios)

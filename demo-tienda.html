@@ -503,6 +503,11 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
     var lb2 = el('label', '', 'Teléfono o correo'); lb2.setAttribute('for', 'p-contacto'); pie.appendChild(lb2);
     var k = el('input', 'campo'); k.id = 'p-contacto'; k.maxLength = 80; k.autocomplete = 'tel'; k.value = borrador.contacto || recordar('contacto'); k.addEventListener('input', function () { borrador.contacto = k.value; }); pie.appendChild(k);
     pie.appendChild(el('p', 'nota', 'Retiro en tienda. El pago se hace al retirar; no se cobra nada en línea.'));
+    var lp = el('label', 'nota'); lp.style.cssText = 'display:flex;gap:8px;align-items:flex-start;cursor:pointer';
+    var cp = el('input'); cp.type = 'checkbox'; cp.id = 'p-privacidad'; cp.checked = !!borrador.acepta; cp.style.marginTop = '3px';
+    cp.addEventListener('change', function () { borrador.acepta = cp.checked; }); lp.appendChild(cp);
+    var tp = el('span', '', 'Acepto que usen mi nombre y contacto solo para avisarme de este pedido. '); var ap = el('a', '', 'Aviso de privacidad');
+    ap.href = '/privacidad?empresa=pits'; ap.target = '_blank'; ap.rel = 'noopener'; tp.appendChild(ap); lp.appendChild(tp); pie.appendChild(lp);
     var er = el('p', 'error', errorForm); er.id = 'p-error'; er.setAttribute('role', 'alert'); er.hidden = !errorForm; pie.appendChild(er);
     var b = el('button', 'lanzar', 'Lanzar pedido'); b.type = 'button'; b.id = 'p-lanzar'; b.addEventListener('click', lanzar); pie.appendChild(b);
   }
@@ -514,9 +519,10 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
     function falla(m) { errorForm = m; er.textContent = m; er.hidden = false; }
     if (nombre.length < 2) { falla('Escribe tu nombre.'); $('p-nombre').focus(); return; }
     if (!contacto) { falla('Escribe un teléfono o correo para avisarte.'); $('p-contacto').focus(); return; }
+    if (!$('p-privacidad').checked) { falla('Para lanzar el pedido acepta el aviso de privacidad.'); $('p-privacidad').focus(); return; }
     var b = $('p-lanzar'); b.disabled = true; b.textContent = 'Enviando…'; er.hidden = true;
     api('/api/tienda/pedido', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre: nombre, contacto: contacto, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
+      body: JSON.stringify({ nombre: nombre, contacto: contacto, acepta_privacidad: true, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
       .then(function (d) {
         recuerda('nombre', nombre); recuerda('contacto', contacto);
         borrador.contacto = ''; carro = {}; pintarContador(); errorForm = ''; ultimo = d; pintarCajon();

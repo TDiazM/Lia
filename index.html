@@ -443,6 +443,11 @@
                     <label>No completar <input type="text" id="c-sitio" name="sitio_web" tabindex="-1" autocomplete="off"></label>
                 </div>
 
+                <label class="flex items-start gap-2 text-xs text-mint-200 cursor-pointer">
+                    <input type="checkbox" id="c-privacidad" name="acepta_privacidad" class="mt-0.5">
+                    <span>Acepto que usen mis datos solo para responder esta solicitud. Puedo pedir que los borren cuando quiera. <a href="/privacidad?empresa=pits" target="_blank" rel="noopener" class="underline">Aviso de privacidad</a></span>
+                </label>
+
                 <p id="form-error" class="hidden text-sm text-terracotta-500 bg-terracotta-500/10 border border-terracotta-500/30 rounded-xl px-4 py-3" role="alert"></p>
 
                 <button type="submit" id="form-boton" class="w-full bg-terracotta-500 hover:bg-terracotta-600 disabled:opacity-60 text-white font-bold text-base py-4 rounded-xl transition-all shadow-lg">
@@ -797,6 +802,7 @@
             const textoOriginal = boton.textContent;
             boton.textContent = 'Enviando…';
             try {
+                if (!document.getElementById('c-privacidad').checked) throw new Error('Para enviar la solicitud acepta el aviso de privacidad.');
                 const ctl = new AbortController();
                 const t = setTimeout(() => ctl.abort(), 15000);
                 const r = await fetch(API_BASE + '/api/contacto', {
@@ -809,7 +815,8 @@
                         correo: document.getElementById('c-correo').value,
                         solucion: document.getElementById('c-solucion').value,
                         detalle: document.getElementById('c-detalle').value,
-                        sitio_web: document.getElementById('c-sitio').value
+                        sitio_web: document.getElementById('c-sitio').value,
+                        acepta_privacidad: document.getElementById('c-privacidad').checked
                     })
                 });
                 clearTimeout(t);
