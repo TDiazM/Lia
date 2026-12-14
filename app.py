@@ -398,6 +398,20 @@ def buscar_productos(consulta: str, limite: int = LIMITE_RESULTADOS, empresa_id:
     ]
 
 
+def _comparable_con(consulta: str):
+    """Función que dice si un producto es del mismo tipo que lo pedido: su NOMBRE debe contener al menos la mitad de las palabras
+    de la búsqueda (sin contar sinónimos). Así la alternativa más barata de un shampoo no es una esponja."""
+    originales, _ = expandir_terminos(consulta)
+    if not originales:
+        return lambda h: True
+    minimo = (len(originales) + 1) // 2
+
+    def comparable(h):
+        nombre = plegar(h["nombre"])
+        return sum(1 for t in originales if _puntaje_termino(t, nombre, 1.0, 0) > 0) >= minimo
+    return comparable
+
+
 def contexto_para_ia(consulta: str, limite: int = 5, empresa_id: int = 1) -> list:
     """Hechos de los productos más relevantes, listos para entregárselos a un modelo de lenguaje si algún día se conecta uno
     (la «A» de RAG). Precio y stock salen siempre de la base de datos; el modelo nunca los inventa."""
@@ -935,7 +949,7 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
         lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
     if not redactado and os.environ.get("LIA_RECOMENDACION_LOCAL", "1") != "0":
-        sugerencia = ia.recomendacion_local(hechos_ia)             # gratis y sin modelo: reglas sobre datos reales
+        sugerencia = ia.recomendacion_local(hechos_ia, _comparable_con(texto))             # gratis y sin modelo: reglas sobre datos reales
         if sugerencia:
             lineas.append(sugerencia)
     lineas.append("👉 Escribe la letra (a, b, c…) o toca + para agregar al carrito.")

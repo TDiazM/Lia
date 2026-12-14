@@ -79,6 +79,18 @@ class TestBusquedaRecuperacion(unittest.TestCase):
         self.assertEqual(self.app.expandir_terminos("ayuda no se con que lavar mi moto")[0], ["lavar", "moto"])
         self.assertEqual(self.ids("ayuda no se con que lavar mi moto")[0], 11)
 
+    def test_la_alternativa_barata_es_del_mismo_tipo_que_lo_pedido(self):
+        # un shampoo no se compara con una esponja de «lavado», aunque «lavado» sea sinónimo de shampoo
+        hechos = [{"id": 1, "nombre": "Vonixx V-Floc Shampoo Concentrado", "precio": 22990, "stock": 5, "marca": "", "categoria": "", "descripcion": ""},
+                  {"id": 2, "nombre": "Sonax Esponja Multiuso Lavado", "precio": 3590, "stock": 5, "marca": "", "categoria": "", "descripcion": ""},
+                  {"id": 3, "nombre": "Vintex Shampoo Ph Neutro", "precio": 5990, "stock": 5, "marca": "", "categoria": "", "descripcion": ""}]
+        import ia
+        t = ia.recomendacion_local(hechos, self.app._comparable_con("shampoo"))
+        self.assertIn("Vintex Shampoo Ph Neutro", t)
+        self.assertNotIn("Esponja", t)
+        t2 = ia.recomendacion_local(hechos[:2], self.app._comparable_con("shampoo"))
+        self.assertNotIn("Esponja", t2)
+
     def test_los_tipeos_normales_se_siguen_corrigiendo(self):
         self.assertEqual(self.app.correcciones_de("shanpoo"), {"shanpoo": "shampoo"})
 

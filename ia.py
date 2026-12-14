@@ -192,9 +192,10 @@ def redactar(consulta: str, hechos: list):
     return texto
 
 
-def recomendacion_local(hechos: list):
+def recomendacion_local(hechos: list, es_comparable=None):
     """Recomendación escrita con reglas, sin modelo ni costo. Solo usa datos reales de los productos encontrados:
-    sugiere el más relevante que tenga stock y, si hay uno claramente más barato, lo menciona como alternativa."""
+    sugiere el más relevante que tenga stock y, si hay uno claramente más barato, lo menciona como alternativa.
+    `es_comparable(hecho)` dice si un producto es del mismo tipo que lo pedido (así un shampoo no se compara con una esponja)."""
     if len(hechos) < 2:
         return None
     con_stock = [h for h in hechos if h.get("stock") is None or h["stock"] > 0]
@@ -203,7 +204,7 @@ def recomendacion_local(hechos: list):
     mejor = con_stock[0]
     texto = f"💡 Te sugiero «{mejor['nombre']}» ({_fmt_precio(mejor['precio'])}"
     texto += ", " + (f"quedan {mejor['stock']}" if mejor.get("stock") is not None and mejor["stock"] <= 3 else "con stock") + ")."
-    baratos = [h for h in con_stock[1:] if h["precio"] < mejor["precio"] * 0.8]
+    baratos = [h for h in con_stock[1:] if h["precio"] < mejor["precio"] * 0.8 and (es_comparable is None or es_comparable(h))]
     if baratos:
         b = min(baratos, key=lambda h: h["precio"])
         texto += f" Si buscas algo más económico: «{b['nombre']}» ({_fmt_precio(b['precio'])})."
