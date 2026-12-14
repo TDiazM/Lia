@@ -83,6 +83,63 @@ class TestIA(unittest.TestCase):
         self.assertIsNone(ia.redactar("cera", HECHOS))
         self.assertEqual(ia.estado()["usadas_hoy"], 2)
 
+class TestOllamaYLocal(unittest.TestCase):
+    def setUp(self):
+        self._env = dict(os.environ)
+        ia.reiniciar()
+
+    def tearDown(self):
+        os.environ.clear(); os.environ.update(self._env)
+        ia.reiniciar()
+
+    def test_ollama_no_necesita_clave(self):
+        os.environ.pop("LIA_IA_CLAVE", None)
+        os.environ["LIA_IA_PROVEEDOR"] = "ollama"
+        self.assertTrue(ia.activa())
+        self.assertEqual(ia.estado()["proveedor"], "ollama")
+        self.assertEqual(ia._modelo(), ia.MODELO_OLLAMA)
+
+    def test_ollama_habla_con_el_servidor_propio_y_devuelve_el_mismo_formato(self):
+        import json as _j
+        import urllib.request as _u
+        os.environ["LIA_IA_PROVEEDOR"] = "ollama"
+        os.environ["LIA_IA_URL"] = "http://127.0.0.1:11434/"
+        visto = {}
+
+        class R:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return _j.dumps({"message": {"content": "Hola desde el modelo local"}}).encode()
+
+        def falso(rq, timeout=None):
+            visto["url"], visto["timeout"], visto["cuerpo"] = rq.full_url, timeout, _j.loads(rq.data)
+            return R()
+        orig = _u.urlopen
+        _u.urlopen = falso
+        try:
+            r = ia._enviar({"model": "m", "max_tokens": 50, "system": "S", "messages": [{"role": "user", "content": "U"}]})
+        finally:
+            _u.urlopen = orig
+        self.assertEqual(visto["url"], "http://127.0.0.1:11434/api/chat")
+        self.assertFalse(visto["cuerpo"]["stream"])
+        self.assertEqual(visto["cuerpo"]["messages"][0]["role"], "system")
+        self.assertEqual(r["content"][0]["text"], "Hola desde el modelo local")
+
+    def test_recomendacion_local_usa_solo_datos_reales(self):
+        hechos = [dict(HECHOS[0]),
+                  {"id": 2, "nombre": "Cera Express", "precio": 6000, "stock": 2, "marca": "", "categoria": "", "descripcion": ""},
+                  {"id": 3, "nombre": "Cera Agotada", "precio": 1000, "stock": 0, "marca": "", "categoria": "", "descripcion": ""}]
+        t = ia.recomendacion_local(hechos)
+        self.assertIn("Cera Premium", t)
+        self.assertIn("$12.000", t)
+        self.assertIn("Cera Express", t)            # alternativa más barata con stock
+        self.assertNotIn("Cera Agotada", t)         # sin stock no se recomienda
+        self.assertTrue(ia.respuesta_valida(t, hechos))
+
+    def test_recomendacion_local_no_aparece_con_un_solo_resultado_ni_sin_stock(self):
+        self.assertIsNone(ia.recomendacion_local(HECHOS))
+        self.assertIsNone(ia.recomendacion_local([dict(HECHOS[0], stock=0), dict(HECHOS[0], id=2, stock=0)]))
+
 
 class TestIAenElChat(BaseTest):
     def setUp(self):
@@ -117,6 +174,18 @@ class TestIAenElChat(BaseTest):
         self.assertIn("Mi recomendación es la Cera Premium.", r)
         self.assertIn("[a] Cera Premium - $12.000", r)           # la lista sigue saliendo de la base de datos
         self.assertTrue(self.app.obtener_sesion("s1", 1)["_tarjetas"]["productos"])
+
+    def test_sin_modelo_el_chat_agrega_la_recomendacion_local_y_se_puede_apagar(self):
+        os.environ.pop("LIA_IA_CLAVE", None)
+        u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
+        erp.crear_producto(1, u, {"codigo": "C9", "nombre": "Cera Economica", "precio": 5000, "stock": 4})
+        self.app._catalogo_erp.clear()
+        r = self.app.procesar_mensaje("s1", "cera", 1)[0]
+        self.assertIn("💡 Te sugiero", r)
+        self.assertLess(r.index("💡"), r.index("👉"))
+        os.environ["LIA_RECOMENDACION_LOCAL"] = "0"
+        self.app.sesiones.clear()
+        self.assertNotIn("💡 Te sugiero", self.app.procesar_mensaje("s2", "cera", 1)[0])
 
     def test_si_el_modelo_inventa_un_precio_el_cliente_ve_la_respuesta_normal(self):
         os.environ["LIA_IA_CLAVE"] = "k"

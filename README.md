@@ -356,3 +356,16 @@ Resguardos:
 - Por privacidad, el aviso a los clientes debe mencionar que el texto escrito en el chat se procesa con un proveedor externo (se incluye en la Etapa 6).
 
 Pruebas: `tests/test_ia.py` (sin red, el envío se simula). Nota: la conexión real con el servicio no se pudo probar desde el entorno de desarrollo; al encenderlo, prueba con una consulta como «cera para auto negro».
+
+### Opciones sin costo
+
+1. **Recomendación local (activa por defecto, gratis, sin modelo):** cuando la búsqueda trae 2 o más productos, el chat agrega una línea «💡 Te sugiero…» con el producto más relevante que tenga stock y, si hay uno claramente más barato, lo ofrece como alternativa. Usa solo datos reales. Para apagarla: `LIA_RECOMENDACION_LOCAL=0`.
+2. **Ollama (modelo en tu propio servidor, sin costo por uso ni datos hacia terceros):**
+   ```
+   curl -fsSL https://ollama.com/install.sh | sh
+   ollama pull qwen2.5:3b
+   echo 'LIA_IA_PROVEEDOR=ollama' | sudo tee -a /etc/lia.env
+   sudo systemctl restart lia
+   ```
+   Necesita unos 4 GB de RAM libres para `qwen2.5:3b`; en un servidor pequeño usa `LIA_IA_MODELO=qwen2.5:1.5b`. Sin GPU responde en varios segundos; si tarda más de 25 s, el chat usa la respuesta de siempre. `LIA_IA_URL` cambia la dirección (por defecto `http://127.0.0.1:11434`).
+3. **Anthropic (de pago por uso):** con `LIA_IA_CLAVE`, como se explicó arriba.

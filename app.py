@@ -915,12 +915,17 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
     fix = correcciones_de(texto, empresa_id)
     lineas = ["Entendí «" + "», «".join(fix.values()) + "». Encontré estas opciones:"] if fix else ["Encontré estas opciones:"]
     # Asistente con modelo de lenguaje (opcional): redacta con los productos encontrados; si no hay clave o falla, queda el texto de siempre
-    redactado = ia.redactar(texto, contexto_para_ia(texto, LIMITE_RESULTADOS, empresa_id))
+    hechos_ia = contexto_para_ia(texto, LIMITE_RESULTADOS, empresa_id)
+    redactado = ia.redactar(texto, hechos_ia)
     if redactado:
         lineas = [redactado, "Estas son las opciones:"]
     for idx, prod in enumerate(resultados, 1):
         opciones[idx] = {"id": prod["id"], "nombre": prod["nombre"], "precio": prod["precio"]}
         lineas.append(f"[{_token_opcion(idx)}] {prod['nombre']} - {fmt_precio(prod['precio'])}{_texto_stock(prod)}")
+    if not redactado and os.environ.get("LIA_RECOMENDACION_LOCAL", "1") != "0":
+        sugerencia = ia.recomendacion_local(hechos_ia)             # gratis y sin modelo: reglas sobre datos reales
+        if sugerencia:
+            lineas.append(sugerencia)
     lineas.append("👉 Escribe la letra (a, b, c…) o toca + para agregar al carrito.")
     sesion["_tarjetas"] = _tarjetas(resultados, opciones)
     if len(resultados) >= LIMITE_RESULTADOS and len(expandir_terminos(texto)[0]) <= 1:

@@ -12,6 +12,11 @@ Seguridad y privacidad:
   - Si el servicio falla o tarda, el chat usa la respuesta de siempre. Tras 3 fallos seguidos se pausa 60 segundos.
   - Hay un tope de consultas por día (`LIA_IA_MAX_DIA`, por defecto 500) para que el costo no se dispare.
 Sin librerías nuevas: usa `urllib` de Python.
+
+Tres formas de «redactar», de la más barata a la más potente:
+  - Redactor local (siempre disponible, gratis, sin modelo): arma una recomendación con reglas a partir de los datos reales.
+  - Ollama (`LIA_IA_PROVEEDOR=ollama`): un modelo que corre en tu propio servidor. Sin costo por uso y sin que salga ningún dato.
+  - Anthropic (clave en `LIA_IA_CLAVE`): servicio externo de pago por uso.
 """
 import json
 import logging
@@ -28,7 +33,9 @@ log = logging.getLogger("lia.ia")
 URL_API = "https://api.anthropic.com/v1/messages"
 VERSION_API = "2023-06-01"
 MODELO_DEFECTO = "claude-haiku-5-5"
+MODELO_OLLAMA = "qwen2.5:3b"
 TIMEOUT_SEG = 8
+TIMEOUT_OLLAMA_SEG = 25        # sin GPU un modelo pequeño tarda más
 MAX_TOKENS = 300
 MAX_RESPUESTA = 700
 FALLOS_PARA_PAUSAR = 3
@@ -47,12 +54,24 @@ _lock = threading.Lock()
 _estado = {"dia": None, "usadas": 0, "fallos": 0, "pausa_hasta": 0.0}
 
 
+def _proveedor() -> str:
+    """'ollama' si se pidió explícitamente; 'anthropic' si hay clave; si no, ninguno."""
+    if os.environ.get("LIA_IA_PROVEEDOR", "").strip().lower() == "ollama":
+        return "ollama"
+    return "anthropic" if _clave() else ""
+
+
 def _clave() -> str:
     return os.environ.get("LIA_IA_CLAVE", "").strip()
 
 
+def _url_ollama() -> str:
+    return (os.environ.get("LIA_IA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
+
+
 def _modelo() -> str:
-    return os.environ.get("LIA_IA_MODELO", "").strip() or MODELO_DEFECTO
+    m = os.environ.get("LIA_IA_MODELO", "").strip()
+    return m or (MODELO_OLLAMA if _proveedor() == "ollama" else MODELO_DEFECTO)
 
 
 def _tope_dia() -> int:
@@ -63,8 +82,8 @@ def _tope_dia() -> int:
 
 
 def activa() -> bool:
-    """Hay clave y no está en pausa ni se llegó al tope de hoy."""
-    if not _clave():
+    """Hay un proveedor configurado y no está en pausa ni se llegó al tope de hoy."""
+    if not _proveedor():
         return False
     with _lock:
         hoy = date.today()
@@ -76,7 +95,7 @@ def activa() -> bool:
 def estado() -> dict:
     """Para mostrar en el panel o en las pruebas. No incluye la clave."""
     with _lock:
-        return {"configurada": bool(_clave()), "modelo": _modelo(), "usadas_hoy": _estado["usadas"], "tope_dia": _tope_dia(),
+        return {"configurada": bool(_proveedor()), "proveedor": _proveedor(), "modelo": _modelo(), "usadas_hoy": _estado["usadas"], "tope_dia": _tope_dia(),
                 "en_pausa": time.time() < _estado["pausa_hasta"]}
 
 
@@ -111,7 +130,15 @@ def _bloque_productos(hechos: list) -> str:
 
 
 def _enviar(cuerpo: dict) -> dict:
-    """Llamada HTTP al servicio. Separada para poder probar sin red."""
+    """Llamada HTTP al servicio. Separada para poder probar sin red. Devuelve siempre {"content": [{"type": "text", "text": ...}]}."""
+    if _proveedor() == "ollama":
+        env = {"model": cuerpo["model"], "stream": False, "options": {"num_predict": cuerpo["max_tokens"], "temperature": 0.3},
+               "messages": [{"role": "system", "content": cuerpo["system"]}] + cuerpo["messages"]}
+        rq = urllib.request.Request(_url_ollama() + "/api/chat", data=json.dumps(env).encode("utf-8"), method="POST",
+                                    headers={"content-type": "application/json"})
+        with urllib.request.urlopen(rq, timeout=TIMEOUT_OLLAMA_SEG) as r:      # noqa: S310 (servidor propio)
+            msg = json.loads(r.read().decode("utf-8")).get("message", {})
+        return {"content": [{"type": "text", "text": msg.get("content", "")}]}
     req = urllib.request.Request(
         URL_API, data=json.dumps(cuerpo).encode("utf-8"), method="POST",
         headers={"content-type": "application/json", "x-api-key": _clave(), "anthropic-version": VERSION_API})
@@ -162,4 +189,22 @@ def redactar(consulta: str, hechos: list):
     if not respuesta_valida(texto, hechos):
         log.warning("asistente IA: respuesta descartada por la revisión")
         return None
+    return texto
+
+
+def recomendacion_local(hechos: list):
+    """Recomendación escrita con reglas, sin modelo ni costo. Solo usa datos reales de los productos encontrados:
+    sugiere el más relevante que tenga stock y, si hay uno claramente más barato, lo menciona como alternativa."""
+    if len(hechos) < 2:
+        return None
+    con_stock = [h for h in hechos if h.get("stock") is None or h["stock"] > 0]
+    if not con_stock:
+        return None
+    mejor = con_stock[0]
+    texto = f"💡 Te sugiero «{mejor['nombre']}» ({_fmt_precio(mejor['precio'])}"
+    texto += ", " + (f"quedan {mejor['stock']}" if mejor.get("stock") is not None and mejor["stock"] <= 3 else "con stock") + ")."
+    baratos = [h for h in con_stock[1:] if h["precio"] < mejor["precio"] * 0.8]
+    if baratos:
+        b = min(baratos, key=lambda h: h["precio"])
+        texto += f" Si buscas algo más económico: «{b['nombre']}» ({_fmt_precio(b['precio'])})."
     return texto
