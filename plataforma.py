@@ -645,10 +645,9 @@ def registrar_rutas(app, catalogo_fn, config: dict, n_sinonimos_fn):
     CLIENTE = ("cliente", "admin")
 
     def empresa_de(request, u) -> int:
-        """Cada empresa ve solo sus datos. El administrador general puede mirar otra con ?empresa=N (soporte)."""
+        """Cada empresa ve solo sus datos. El administrador general NO ve la operación interna de las empresas (privacidad)."""
         if u["rol"] == "admin":
-            v = request.query_params.get("empresa", "")
-            return int(v) if v.isdigit() else 1
+            raise HTTPException(status_code=403, detail="El administrador general no accede a los datos internos de las empresas.")
         return u.get("empresa_id") or 1
 
     @app.get("/api/cliente/resumen")

@@ -181,6 +181,16 @@ class TestAislamiento(RutasBase):
         self.assertEqual({s["id"] for s in ctx["secciones"]}, {"inicio", "contacto", "canales", "clientes", "usuarios"})
         self.assertNotIn("empresas", ctx)
 
+    def test_admin_general_no_ve_el_panel_antiguo_del_cliente(self):
+        """Privacidad: /api/cliente/* (pedidos, cotizaciones, conversaciones) es solo de la empresa, no del administrador general."""
+        import plataforma
+        plataforma.registrar_rutas(self.app, lambda emp=1: [], {}, lambda: 0)
+        ta = self.token(self.admin)
+        for ruta in ("resumen", "cotizaciones", "pedidos", "conversaciones", "catalogo"):
+            for emp in ("1", str(self.otra)):
+                self.assertEqual(self.codigo("GET", "/api/cliente/" + ruta, ta, query=f"empresa={emp}"), 403, ruta)
+            self.assertEqual(self.codigo("GET", "/api/cliente/" + ruta, self.t1), 200, ruta)   # la empresa sí ve lo suyo
+
     def test_empresa_desactivada_pierde_acceso(self):
         empresas.activar(self.admin, self.otra, False)
         self.assertEqual(self.codigo("GET", "/api/panel/catalogo", self.t2), 401)

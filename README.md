@@ -16,7 +16,7 @@ Al arrancar el servidor (`uvicorn app:app --port 8000`) todo se abre desde `http
 | `/bodega` | Panel de bodega del tótem (se comunica con `/totem` en tiempo real) |
 | `/login` | Inicio de sesión (te lleva a tu panel según tu rol). `/plataforma` redirige aquí |
 | `/admin` | Panel del **administrador** (quien ofrece el servicio): solicitudes de contacto por interés, canales y configuración |
-| `/cliente` | Panel del **cliente** (el negocio que contrata): pedidos, cotizaciones, conversaciones y catálogo |
+| `/cliente` | Antiguo panel del cliente: ahora redirige al panel de gestión `/panel` (y al administrador general a `/admin`) |
 | `/widget.js` | Script incrustable del chatbot |
 | `/nav.js` | Barra de navegación compartida de las demos (Volver al inicio + menú) |
 | `/api/chat`, `/api/pdf/{archivo}`, `/api/ticket`, `/api/health` | Backend (sin cambios; `/api/chat` ahora también registra la conversación) |
@@ -90,7 +90,7 @@ Simulación interactiva e independiente del chatbot (carpeta `totem/`, HTML/CSS/
 - Los datos nuevos (conversaciones del chatbot web, cotizaciones y pedidos del tótem) se guardan en la base de datos **PostgreSQL** indicada en la variable `DATABASE_URL`. Si no existe esa variable, el sistema usa un archivo local `data/plataforma.db` solo para desarrollo en el computador. **`data/plataforma.db` está en `.gitignore`: contiene datos reales, no la subas a GitHub.** El catálogo `data/pits.db` sí forma parte del proyecto.
 - Los pedidos del tótem parten en el N° 104 y siguen aumentando. "Reiniciar demo" limpia el tablero pero **archiva** los pedidos (siguen visibles en el panel del cliente).
 - Si el servidor no responde, el tótem sigue funcionando en modo local (localStorage), como antes; esos pedidos no quedan registrados en la plataforma.
-- **Acceso a los paneles**: con usuario y contraseña, con dos roles: `admin` (panel `/admin`; también puede abrir `/cliente` para dar soporte) y `cliente` (solo `/cliente`). Ver la sección siguiente.
+- **Acceso a los paneles**: con usuario y contraseña, con dos roles: `admin` (panel `/admin`; no ve la operación interna de las empresas) y `cliente` (solo `/cliente`). Ver la sección siguiente.
 - Limitaciones: WhatsApp no está implementado; el tótem usa un catálogo de ejemplo (no `pits.db`); `/api/chat` y `/api/pedidos` siguen abiertos con CORS `*`; las conversaciones se guardan sin política de retención; Clientes, Reportes avanzados y Usuarios y permisos no están desarrollados.
 
 ## Formulario de contacto y aviso por correo

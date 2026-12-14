@@ -72,7 +72,7 @@ class TestPanelDividido(BaseTest):
         ruta = os.path.join(JS, "999-iniciar.js")
         viejo = os.stat(ruta)
         try:
-            os.utime(ruta, (viejo.st_atime, viejo.st_mtime + 100))
+            os.utime(ruta, (viejo.st_atime, max(viejo.st_mtime, __import__('time').time()) + 1000))
             self.assertNotEqual(self.app._version_panel(), antes)
         finally:
             os.utime(ruta, (viejo.st_atime, viejo.st_mtime))

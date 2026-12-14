@@ -35,7 +35,6 @@ function pintarEncabezado() {
   $('acciones').innerHTML = h;
   var s = $('sel-emp'); if (s) s.addEventListener('change', function () { empAdmin = this.value; recargarContexto(); });
   var en = ['<a href="/chatbot">Chatbot de demostración</a>'];
-  if (admin) en.unshift('<a href="/cliente">Vista de soporte de un cliente</a>');
   $('enlaces').innerHTML = en.join('');
 }
 function formClave(forzado) {

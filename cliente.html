@@ -182,7 +182,9 @@
   function iniciar() {
     fetch('/api/auth/yo', { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (u) {
       if (ROLES_PERMITIDOS.indexOf(u.rol) < 0) { location.href = '/login'; return; }
-      if (u.rol !== 'admin') { location.replace('/panel#pedidos'); return; }   // el panel del cliente se unió al panel de gestión
+      // El panel del cliente se unió al panel de gestión. El administrador general no ve la operación interna de las empresas (privacidad).
+      if (u.rol === 'admin') { location.replace('/admin'); return; }
+      location.replace('/panel#pedidos'); return;
       yo = u; barraUsuario();
       var h = (location.hash || '').slice(1); if (vistas[h]) tabActual = h;
       pintarTabs(); cargar();

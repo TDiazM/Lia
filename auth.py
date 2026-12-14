@@ -3,7 +3,7 @@ Inicio de sesión y roles de la plataforma.
 
 Dos roles:
   admin    -> quien ofrece el servicio: ve /admin (solicitudes de contacto, canales, configuración).
-              También puede abrir /cliente para dar soporte.
+              No ve la operación interna de las empresas (privacidad).
   cliente  -> el negocio que contrató la plataforma: ve /cliente (pedidos, cotizaciones, conversaciones, catálogo).
 
 Seguridad:
