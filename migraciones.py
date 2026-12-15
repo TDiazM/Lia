@@ -322,6 +322,11 @@ CONFIG_EMPRESA_POR_DEFECTO = {
     "asistente_nombre": "",          # título del chatbot (vacío = el de widget.js)
     "asistente_bienvenida": "",      # primer mensaje del chatbot (vacío = el de widget.js)
     "asistente_color": "",           # color principal del widget, formato #RRGGBB (vacío = el de widget.js)
+    "horario_activo": False,         # si está activo, fuera de horario el chat avisa que se responderá el siguiente día hábil
+    "horario_dias": [0, 1, 2, 3, 4], # días de atención (0 = lunes ... 6 = domingo)
+    "horario_desde": "09:00",
+    "horario_hasta": "18:00",
+    "copia_cierre": True,            # al cerrar una solicitud, enviar al cliente (si dejó correo) una copia de la conversación
 }
 
 

@@ -55,6 +55,58 @@ def limitar(clave: str, maximo: int, ventana: int = 60):
                 _LIMITES.pop(k, None)
 
 
+# ---------------------------------------------------------------- «escribiendo…» (se guarda en memoria: dura segundos)
+_ESCRIBIENDO = {}
+VENTANA_ESCRIBIENDO = 6          # segundos que se muestra «escribiendo…» después de la última tecla
+
+
+def _marcar_escribiendo(did: int, quien: str):
+    if len(_ESCRIBIENDO) > 2000:
+        corte = time.time() - 60
+        for k in [k for k, v in _ESCRIBIENDO.items() if v < corte]:
+            _ESCRIBIENDO.pop(k, None)
+    _ESCRIBIENDO[(did, quien)] = time.time()
+
+
+def _escribe(did: int, quien: str) -> bool:
+    return time.time() - _ESCRIBIENDO.get((did, quien), 0) < VENTANA_ESCRIBIENDO
+
+
+# ---------------------------------------------------------------- horario de atención
+_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def en_horario(cfg: dict, momento=None) -> bool:
+    """¿Ahora estamos dentro del horario de atención? Si el horario no está activado, siempre sí."""
+    if not cfg.get("horario_activo"):
+        return True
+    m = momento or base.ahora()
+    return m.weekday() in (cfg.get("horario_dias") or []) and (cfg.get("horario_desde") or "00:00") <= m.strftime("%H:%M") < (cfg.get("horario_hasta") or "23:59")
+
+
+def texto_horario(cfg: dict) -> str:
+    dias = sorted(cfg.get("horario_dias") or [])
+    if not dias:
+        return "sin días de atención"
+    if dias == list(range(dias[0], dias[-1] + 1)) and len(dias) > 2:
+        d = f"{_DIAS[dias[0]]} a {_DIAS[dias[-1]]}"
+    else:
+        d = ", ".join(_DIAS[i] for i in dias)
+    return f"{d} de {cfg.get('horario_desde')} a {cfg.get('horario_hasta')}"
+
+
+def aviso_fuera_horario(empresa_id: int) -> str:
+    """Frase para el cliente cuando pide hablar con una persona fuera de horario. Vacía si estamos atendiendo."""
+    import empresas
+    try:
+        cfg = empresas.obtener_config(empresa_id)
+    except ErrorNegocio:
+        return ""
+    if en_horario(cfg):
+        return ""
+    return f"🕒 Ahora estamos fuera de horario (atendemos {texto_horario(cfg)}). Dejamos tu solicitud registrada y te responderemos el siguiente día de atención."
+
+
 def es_sesion_viva(sesion: str) -> bool:
     return bool(_SESION_VIVA.match(sesion or ""))
 
@@ -304,6 +356,26 @@ def pidio_contacto(empresa_id: int, sesion: str):
     return None
 
 
+def cliente_escribe(empresa_id: int, sesion: str, ip: str = "") -> dict:
+    """El widget avisa que el cliente está escribiendo (para que el trabajador lo vea)."""
+    if not es_sesion_viva(sesion):
+        raise ErrorNegocio("Sesión no válida.", 404)
+    limitar(f"typ:{ip}:{sesion}", 40)
+    d = en_vivo(empresa_id, sesion)
+    if d:
+        _marcar_escribiendo(d["id"], "cliente")
+    return {"ok": True}
+
+
+def trabajador_escribe(empresa_id: int, usuario: dict, did: int) -> dict:
+    limitar(f"typ:{usuario.get('id')}", 40)
+    with lectura() as c:
+        d = _propia(c, empresa_id, did)
+    if d["estado"] in ESTADOS_CHAT and d["canal"] == "web" and d["asignado_id"] == usuario.get("id"):
+        _marcar_escribiendo(did, "trabajador")
+    return {"ok": True}
+
+
 def mensaje_cliente(empresa_id: int, sesion: str, texto: str) -> int:
     """Guarda un mensaje del cliente en la solicitud abierta de su sesión."""
     texto = (texto or "").strip()[:MAX_TEXTO]
@@ -360,7 +432,7 @@ def mensajes_para_cliente(empresa_id: int, sesion: str, desde, ip: str = "") -> 
     with lectura() as c:
         d = c.execute("SELECT * FROM derivaciones WHERE empresa_id=? AND canal='web' AND sesion=? ORDER BY id DESC LIMIT 1", (empresa_id, sesion)).fetchone()
         if d is None or (d["estado"] == "cerrada" and (d["cerrada_en"] or "") < limite_cierre):
-            return {"abierta": False, "estado": "", "atiende": "", "mensajes": []}
+            return {"abierta": False, "estado": "", "atiende": "", "mensajes": [], "escribiendo": False}
         d = fila_a_dict(d)
         if d["estado"] in ESTADOS_CHAT and _sin_respuesta(c, d):
             pedir = True
@@ -373,7 +445,8 @@ def mensajes_para_cliente(empresa_id: int, sesion: str, desde, ip: str = "") -> 
                           "ORDER BY id LIMIT 100", (d["id"], desde)).fetchall()
         atiende = _nombre_visible(c, d["asignado_id"], d["asignado_nombre"]) if d["estado"] in ("en_atencion", "contactada") else ""
     abierta_ = d["estado"] in ESTADOS_CHAT
-    return {"abierta": abierta_, "estado": d["estado"], "atiende": atiende, "mensajes": filas_a_dicts(filas)}
+    return {"abierta": abierta_, "estado": d["estado"], "atiende": atiende, "mensajes": filas_a_dicts(filas),
+            "escribiendo": abierta_ and _escribe(d["id"], "trabajador")}
 
 
 # ---------------------------------------------------------------- chat: lado del trabajador
@@ -390,7 +463,7 @@ def hilo(empresa_id: int, did: int, desde=0) -> dict:
         d = _propia(c, empresa_id, did)
         filas = c.execute("SELECT id, autor, nombre, texto, creado FROM derivacion_chat WHERE derivacion_id=? AND id>? ORDER BY id LIMIT 300", (did, desde)).fetchall()
     return {"estado": d["estado"], "canal": d["canal"], "asignado_id": d["asignado_id"], "asignado_nombre": d["asignado_nombre"],
-            "mensajes": filas_a_dicts(filas)}
+            "mensajes": filas_a_dicts(filas), "cliente_escribe": d["estado"] in ESTADOS_CHAT and _escribe(did, "cliente")}
 
 
 def _exigir_asignado(d, usuario: dict):
@@ -436,7 +509,34 @@ def cerrar(empresa_id: int, usuario: dict, did: int, solucion: str, ip: str = ""
             c.execute("INSERT INTO derivacion_chat (derivacion_id, empresa_id, autor, nombre, texto, creado) VALUES (?,?,?,?,?,?)",
                       (did, empresa_id, "sistema", "", "La atención terminó. Si necesitas algo más, escribe aquí: el asistente vuelve a ayudarte.", ahora))
         auditar(c, empresa_id, usuario, "derivacion.cerrar", "derivacion", did, {"solucion": solucion}, ip)
+    if d["canal"] == "web":
+        en_segundo_plano(_copia_cierre, empresa_id, did)
     return derivaciones.detalle(empresa_id, did)
+
+
+def _copia_cierre(empresa_id: int, did: int):
+    """Al cerrar, envía al cliente (si dejó correo) una copia de la conversación. Se puede apagar en la configuración."""
+    import empresas
+    cfg = empresas.obtener_config(empresa_id)
+    if not cfg.get("copia_cierre", True):
+        return
+    with lectura() as c:
+        d = c.execute("SELECT contacto_correo, solucion FROM derivaciones WHERE id=? AND empresa_id=?", (did, empresa_id)).fetchone()
+        emp = c.execute("SELECT nombre, codigo FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+        filas = c.execute("SELECT autor, nombre, texto, creado FROM derivacion_chat WHERE derivacion_id=? AND autor IN ('cliente','trabajador') ORDER BY id", (did,)).fetchall()
+    correo = (d["contacto_correo"] or "").strip() if d else ""
+    if not correo or not filas or "@" not in correo:
+        return
+    lineas = []
+    for f in filas:
+        quien = "Tú" if f["autor"] == "cliente" else (f["nombre"] or "Equipo")
+        lineas.append(f"[{f['creado'][11:16]}] {quien}: {f['texto']}")
+    u = url_publica()
+    texto = (f"Hola,\n\nEsta es una copia de tu conversación con el equipo de {emp['nombre']}.\n\n" + "\n".join(lineas)
+             + (f"\n\nSolución: {d['solucion']}" if d["solucion"] else "")
+             + "\n\nRecibes este correo porque dejaste tu correo al pedir atención. No lo usaremos para otra cosa."
+             + (f"\nAviso de privacidad: {u}/privacidad?empresa={emp['codigo']}" if u else "") + "\n")
+    _enviar(did, [correo], f"Copia de tu conversación con {emp['nombre']}", texto, "el cliente (copia de la conversación)")
 
 
 # ---------------------------------------------------------------- avisos, contexto del cliente, nombre y respuestas rápidas

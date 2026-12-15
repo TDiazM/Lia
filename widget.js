@@ -255,9 +255,10 @@
   }
 
   function setEstado(texto) { estado.textContent = texto; }
+  function estadoVivo() { setEstado(atiende ? 'Te atiende ' + atiende + (personaEscribe ? ' · escribiendo…' : '') : 'En línea'); }
 
   // ---- atención en vivo: cuando hay una solicitud abierta se consultan mensajes nuevos cada 3 segundos
-  var sondeo = null, ultimoId = 0, atiende = '', sondeando = false;
+  var sondeo = null, ultimoId = 0, atiende = '', sondeando = false, personaEscribe = false, ultimoAviso = 0;
   var CLAVE_VIVO = 'pits_vivo';
   function burbujaPersona(nombre, texto) {
     var m = el('div', 'm persona');
@@ -283,7 +284,8 @@
           else msgs.appendChild(el('div', 'aviso-vivo', m.texto));
         });
         if ((d.mensajes || []).length) { abrir(); bajar(); }
-        if (d.atiende) { atiende = d.atiende; setEstado('Te atiende ' + d.atiende); }
+        personaEscribe = !!d.escribiendo;
+        if (d.atiende) { atiende = d.atiende; estadoVivo(); }
         if (!d.abierta) { detenerSondeo(); setEstado('En línea'); }
       })
       .catch(function () { /* sin conexión o límite de frecuencia: se reintenta en el próximo ciclo */ })
@@ -296,6 +298,12 @@
     sondear();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && sondeo) sondear(); });
+  // el cliente está escribiendo: se avisa a la persona que lo atiende (como máximo cada 2,5 s)
+  input.addEventListener('input', function () {
+    if (!sondeo || !atiende || !input.value) return;
+    var t = Date.now(); if (t - ultimoAviso < 2500) return; ultimoAviso = t;
+    fetch(API + '/api/chat/escribiendo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ empresa: EMPRESA, session_id: sessionId }) }).catch(function () {});
+  });
 
   var enviando = false;
   function enviar(texto, etiqueta) {

@@ -57,7 +57,12 @@ function vChatbot() {
     }
     if (cfg) {
       h += '<h3>Configuración del asistente</h3><div class="card"><form class="form2" id="cb-cfg"><label>Nombre del asistente<input id="cb-n" maxlength="60" value="' + esc(cfg.asistente_nombre) + '"></label><label>Color del chatbot (botón y encabezado del chat)<span class="row" style="gap:8px;flex-wrap:nowrap"><input type="color" id="cb-cp" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(cfg.asistente_color || '') ? cfg.asistente_color : '#5E7A5D') + '" style="width:56px;padding:2px;height:38px;flex:none"><input id="cb-c" maxlength="20" value="' + esc(cfg.asistente_color) + '" placeholder="#5E7A5D"></span></label>' +
-        '<label style="grid-column:1/-1">Mensaje de bienvenida<textarea id="cb-b" rows="2" maxlength="300">' + esc(cfg.asistente_bienvenida) + '</textarea></label><div style="grid-column:1/-1"><div id="cb-m"></div><button class="btn" type="submit">Guardar configuración</button></div></form>' +
+        '<label style="grid-column:1/-1">Mensaje de bienvenida<textarea id="cb-b" rows="2" maxlength="300">' + esc(cfg.asistente_bienvenida) + '</textarea></label><fieldset style="grid-column:1/-1;border:1px solid #d8e0cf;border-radius:10px;padding:10px 14px"><legend>Horario de atención</legend>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="cb-h-on"' + (cfg.horario_activo ? ' checked' : '') + '> Avisar al cliente cuando pida una persona fuera de horario</label>' +
+        '<div class="row" style="gap:12px;flex-wrap:wrap;margin:8px 0">' + ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map(function (n, i) { return '<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" class="cb-h-dia" value="' + i + '"' + ((cfg.horario_dias || []).indexOf(i) >= 0 ? ' checked' : '') + '> ' + n + '</label>'; }).join('') + '</div>' +
+        '<div class="row" style="gap:12px"><label>Desde<input type="time" id="cb-h-d" value="' + esc(cfg.horario_desde || '09:00') + '"></label><label>Hasta<input type="time" id="cb-h-h" value="' + esc(cfg.horario_hasta || '18:00') + '"></label></div></fieldset>' +
+        '<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="cb-copia"' + (cfg.copia_cierre !== false ? ' checked' : '') + '> Al cerrar una solicitud, enviar al cliente una copia de la conversación (solo si dejó su correo)</label>' +
+        '<div style="grid-column:1/-1"><div id="cb-m"></div><button class="btn" type="submit">Guardar configuración</button></div></form>' +
         '</div>' +
         '<h3>Respuestas rápidas para el equipo</h3><div class="card"><p class="sub" style="margin:0 0 10px">Frases que tu equipo puede insertar con un clic al conversar con un cliente. Una por línea (hasta 12). Si las dejas vacías se usan las de base.</p>' +
         '<form class="form" id="cb-rap"><textarea id="cb-rap-t" rows="6" maxlength="2600" aria-label="Respuestas rápidas"></textarea><div id="cb-rap-m"></div><div><button class="btn" type="submit">Guardar respuestas rápidas</button></div></form></div>';
@@ -108,7 +113,7 @@ function vChatbot() {
       var f = $('cb-cfg');
       if (f) f.addEventListener('submit', function (e) {
         e.preventDefault();
-        api('PUT', '/chatbot/config', { asistente_nombre: $('cb-n').value, asistente_color: $('cb-c').value, asistente_bienvenida: $('cb-b').value }).then(function () { $('cb-m').innerHTML = '<div class="ok">Configuración guardada.</div>'; }, function (er) { $('cb-m').innerHTML = '<div class="aviso">' + esc(er.message) + '</div>'; });
+        api('PUT', '/chatbot/config', { asistente_nombre: $('cb-n').value, asistente_color: $('cb-c').value, asistente_bienvenida: $('cb-b').value, horario_activo: $('cb-h-on').checked, horario_dias: Array.prototype.map.call(document.querySelectorAll('.cb-h-dia:checked'), function (x) { return Number(x.value); }), horario_desde: $('cb-h-d').value, horario_hasta: $('cb-h-h').value, copia_cierre: $('cb-copia').checked }).then(function () { $('cb-m').innerHTML = '<div class="ok">Configuración guardada.</div>'; }, function (er) { $('cb-m').innerHTML = '<div class="aviso">' + esc(er.message) + '</div>'; });
       });
       Array.prototype.forEach.call($('vista').querySelectorAll('[data-cv]'), function (b) {
         b.addEventListener('click', function () {

@@ -401,3 +401,8 @@ Pruebas: `tests/test_ia.py` (sin red, el envío se simula). Nota: la conexión r
 
 ## Búsquedas sin resultado (`faltantes.py`)
 Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin correos ni teléfonos) y cuántas veces se repitió. En el panel → **Chatbot** aparece «Lo que piden y no encuentran», de más a menos repetidas, con el botón «Ya resuelto» para quitar una frase. Úsalo para comprar productos o agregar sinónimos en `keywords.json`. Se borra solo a los 180 días.
+
+## Atención en vivo: horario, copia al cerrar y «escribiendo…»
+- **Horario de atención** (panel → Chatbot → Configuración del asistente): se eligen los días y las horas. Si está activado y el cliente pide una persona fuera de horario, el chat se lo dice («atendemos lunes a viernes de 09:00 a 18:00…») y deja la solicitud registrada. No bloquea nada: solo informa.
+- **Copia por correo al cerrar:** al cerrar una solicitud del chat web, si el cliente dejó su correo se le envía la conversación y la solución. Es una casilla de la misma configuración (viene activada). Si el servidor no tiene correo configurado, queda anotado en el historial de la solicitud.
+- **«Escribiendo…»:** el cliente ve «escribiendo…» junto al nombre de quien lo atiende, y el trabajador ve «El cliente está escribiendo…» bajo el chat. Se guarda solo en memoria y desaparece a los 6 segundos sin teclas.

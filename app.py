@@ -522,11 +522,13 @@ def _derivar(session_id: str, empresa_id: int, motivo: str, detalle: str, sesion
     sesion["esperando_contacto"] = not (contacto and any(contacto.values()))
     if contacto and any(contacto.values()) and r.get("id"):
         privacidad.consentir("derivaciones", "id", r["id"])          # los datos se entregaron después de ver el aviso del chat
+    fuera = atencion.aviso_fuera_horario(empresa_id)
+    cola = ("\n" + fuera) if fuera else ""
     if r.get("ya_existia") and not contacto:
-        return "Tu solicitud ya está registrada y pendiente de revisión por el equipo. Si quieres, escribe tu nombre y un teléfono o correo."
+        return "Tu solicitud ya está registrada y pendiente de revisión por el equipo. Si quieres, escribe tu nombre y un teléfono o correo." + cola
     if contacto and contacto.get("nombre") and motivo == "usuario_solicita_persona":
-        return MENSAJE_PERSONA_REGISTRADA.format(nombre=contacto["nombre"].split()[0])
-    return MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará."
+        return MENSAJE_PERSONA_REGISTRADA.format(nombre=contacto["nombre"].split()[0]) + cola
+    return (MENSAJE_DERIVADA if not contacto else "✅ Listo, agregué tus datos de contacto a la solicitud. El equipo la revisará.") + cola
 
 
 # Palabras que el cliente escribe como comando o búsqueda y que nunca son un nombre («carrito», «cotizar», «shampoo»…).

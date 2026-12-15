@@ -475,15 +475,18 @@ def registrar(app):
     def chatbot_config(request: Request):
         c = _contexto(request, "chatbot.ver")
         cfg = empresas.obtener_config(c.emp)
-        return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")} | {"codigo_empresa": c.empresa["codigo"]}
+        return ({k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+                | {k: cfg.get(k) for k in ("horario_activo", "horario_dias", "horario_desde", "horario_hasta", "copia_cierre")}
+                | {"codigo_empresa": c.empresa["codigo"]})
 
     @app.put(P + "/chatbot/config")
     @api
     def chatbot_config_guardar(request: Request, datos: dict = Body(...)):
         c = _contexto(request, "chatbot.configurar", mutar=True)
-        d = {k: v for k, v in _cuerpo(datos).items() if k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+        claves = ("asistente_nombre", "asistente_bienvenida", "asistente_color", "horario_activo", "horario_dias", "horario_desde", "horario_hasta", "copia_cierre")
+        d = {k: v for k, v in _cuerpo(datos).items() if k in claves}
         cfg = empresas.guardar_config(c.u, c.emp, d, c.ip)
-        return {k: cfg.get(k, "") for k in ("asistente_nombre", "asistente_bienvenida", "asistente_color")}
+        return {k: cfg.get(k, "") for k in claves}
 
     # ================================================================ privacidad de datos personales (Ley 21.719)
     @app.get(P + "/privacidad")
@@ -628,6 +631,12 @@ def registrar(app):
     def deriv_mensaje(did: int, request: Request, datos: dict = Body(...)):
         c = _contexto(request, "derivaciones.gestionar", mutar=True)
         return atencion.responder(c.emp, c.u, did, _cuerpo(datos).get("texto", ""), c.ip)
+
+    @app.post(P + "/derivaciones/{did}/escribiendo")
+    @api
+    def deriv_escribiendo(did: int, request: Request):
+        c = _contexto(request, "derivaciones.gestionar", mutar=True)
+        return atencion.trabajador_escribe(c.emp, c.u, did)
 
     @app.post(P + "/derivaciones/{did}/cerrar")
     @api
@@ -936,6 +945,16 @@ def registrar(app):
             raise HTTPException(status_code=404, detail="Empresa no encontrada.")
         cfg = empresas.obtener_config(eid)
         return {"titulo": cfg.get("asistente_nombre", ""), "bienvenida": cfg.get("asistente_bienvenida", ""), "color": cfg.get("asistente_color", "")}
+
+    @app.post("/api/chat/escribiendo")
+    @api
+    def chat_escribiendo(request: Request, datos: dict = Body(...)):
+        """El widget avisa que el cliente está escribiendo mientras lo atiende una persona."""
+        d = _cuerpo(datos)
+        eid = empresas.id_por_codigo(str(d.get("empresa") or "pits"))
+        if eid is None:
+            raise HTTPException(status_code=404, detail="Empresa no encontrada.")
+        return atencion.cliente_escribe(eid, str(d.get("session_id") or ""), _ip(request))
 
     @app.get("/api/chat/mensajes")
     @api

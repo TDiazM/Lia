@@ -98,7 +98,7 @@ function detalleDerivacion(id) {
     // La ventana se divide en pestañas: «Atender» (chat y cierre), «Gestionar» (asignar y estado) e «Historial» (opcional).
     var pAtender = '', pHistorial = '', pGestion = '';
     if (web) {
-      pAtender += '<div id="dd-ctx"></div><h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div>';
+      pAtender += '<div id="dd-ctx"></div><h3>Chat con el cliente</h3><div class="chat hilo" id="dd-hilo" aria-live="polite"></div><div class="sub" id="dd-escribe" hidden>✏️ El cliente está escribiendo…</div>';
       if (gest && abierta && mia) pAtender += '<div class="rapidas" id="dd-rap" aria-label="Respuestas rápidas"></div><div class="envio"><input id="dd-texto" maxlength="1000" placeholder="Escribe tu respuesta al cliente…" aria-label="Respuesta al cliente"><button class="btn" id="dd-enviar">Enviar</button></div><div id="dd-chatmsg"></div>';
       else if (abierta) pAtender += '<div class="nota" style="margin-top:8px">' + (d.asignado_id ? 'Solo quien tiene asignada la solicitud puede responder.' : 'Toma la solicitud para responder al cliente.') + '</div>';
       if (gest && abierta && mia) pAtender += '<h3>Cerrar la solicitud</h3><div class="envio"><input id="dd-solucion" maxlength="500" placeholder="¿Cómo se resolvió? (queda anotado)" aria-label="Solución"><button class="btn sec" id="dd-cerrar-sol">Cerrar solicitud</button></div><div id="dd-solmsg"></div>';
@@ -178,6 +178,11 @@ function detalleDerivacion(id) {
           }, function (e) { enviar.disabled = false; m.querySelector('#dd-chatmsg').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>'; });
         };
         enviar.addEventListener('click', mandar);
+        var ultAviso = 0;
+        texto.addEventListener('input', function () {
+          var t = Date.now(); if (!texto.value || t - ultAviso < 2500) return; ultAviso = t;
+          api('POST', '/derivaciones/' + id + '/escribiendo', {}).catch(function () { });
+        });
         texto.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mandar(); } });
       }
       // mientras la ventana está abierta y la solicitud sigue abierta, se buscan mensajes nuevos cada 5 segundos
@@ -189,8 +194,9 @@ function detalleDerivacion(id) {
           get('/derivaciones/' + id + '/chat').then(function (h) {
             var ult = h.mensajes.length ? h.mensajes[h.mensajes.length - 1].id : 0;
             if (ult !== ultimo) { ultimo = ult; pintarHilo(caja, h.mensajes); }
+            var ind = m.querySelector('#dd-escribe'); if (ind) ind.hidden = !h.cliente_escribe;
           }, function () { });
-        }, 5000);
+        }, 3000);
       }
     }
     var g = m.querySelector('#dd-guardar');

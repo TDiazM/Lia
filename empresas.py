@@ -220,6 +220,27 @@ def guardar_config(actor: dict, empresa_id: int, datos: dict, ip: str = "") -> d
         if len(frases) > 12:
             raise ErrorNegocio("Puedes guardar hasta 12 respuestas rápidas.")
         cambios["respuestas_rapidas"] = frases
+    if "horario_activo" in datos or "copia_cierre" in datos:
+        for k in ("horario_activo", "copia_cierre"):
+            if k in datos:
+                if not isinstance(datos[k], bool):
+                    raise ErrorNegocio("Los interruptores deben ser Sí o No.")
+                cambios[k] = datos[k]
+    if "horario_dias" in datos:
+        dias_ = datos["horario_dias"]
+        if not isinstance(dias_, list) or not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 6 for x in dias_):
+            raise ErrorNegocio("Días de atención no válidos.")
+        cambios["horario_dias"] = sorted(set(dias_))
+    for k, nom in (("horario_desde", "Hora de inicio"), ("horario_hasta", "Hora de término")):
+        if k in datos:
+            h = base.una_linea(datos[k], nom, 5)
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", h):
+                raise ErrorNegocio(f"{nom}: usa el formato HH:MM (ej: 09:00).")
+            cambios[k] = h
+    if cambios.get("horario_activo") or ("horario_desde" in cambios or "horario_hasta" in cambios):
+        d_, h_ = cambios.get("horario_desde", cfg.get("horario_desde")), cambios.get("horario_hasta", cfg.get("horario_hasta"))
+        if d_ >= h_:
+            raise ErrorNegocio("La hora de término debe ser posterior a la de inicio.")
     if "privacidad_responsable" in datos:
         cambios["privacidad_responsable"] = base.una_linea(datos["privacidad_responsable"], "Responsable de los datos", 120)
     if "privacidad_correo" in datos:
