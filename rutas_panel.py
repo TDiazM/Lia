@@ -28,6 +28,7 @@ import derivaciones
 import empresas
 import erp
 import errores
+import faltantes
 import interno
 import permisos
 import plataforma
@@ -456,6 +457,18 @@ def registrar(app):
         c = _contexto(request, "chatbot.ver")
         q = _q(request)
         return plataforma.preguntas_sin_respuesta(c.emp, q.get("desde"), q.get("hasta"))
+
+    @app.get(P + "/chatbot/busquedas-sin-resultado")
+    @api
+    def chatbot_busquedas_sin_resultado(request: Request):
+        c = _contexto(request, "chatbot.ver")
+        return faltantes.ranking(c.emp)
+
+    @app.post(P + "/chatbot/busquedas-sin-resultado/descartar")
+    @api
+    def chatbot_busqueda_descartar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "chatbot.configurar", mutar=True)
+        return {"quitadas": faltantes.descartar(c.emp, _cuerpo(datos).get("frase", ""))}
 
     @app.get(P + "/chatbot/config")
     @api

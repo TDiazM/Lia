@@ -45,8 +45,8 @@ function enlazarSeguir() {
 // ------------------------------------------------------------ CHATBOT
 function vChatbot() {
   var puedeCfg = tiene('chatbot.configurar');
-  return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; }), puedeCfg ? get('/asistente/no-entendidos').catch(function () { return null; }) : Promise.resolve(null), get('/chatbot/cotizaciones').catch(function () { return null; }), get('/chatbot/cotizaciones/seguimiento').catch(function () { return null; })]).then(function (r) {
-    var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3], noEnt = r[4], cots = r[5], seg = r[6];
+  return Promise.all([get('/chatbot/conversaciones'), get('/chatbot/estadisticas'), puedeCfg ? get('/chatbot/config') : Promise.resolve(null), get('/chatbot/sin-respuesta').catch(function () { return null; }), puedeCfg ? get('/asistente/no-entendidos').catch(function () { return null; }) : Promise.resolve(null), get('/chatbot/cotizaciones').catch(function () { return null; }), get('/chatbot/cotizaciones/seguimiento').catch(function () { return null; }), get('/chatbot/busquedas-sin-resultado').catch(function () { return null; })]).then(function (r) {
+    var conv = r[0].conversaciones, st = r[1], cfg = r[2], sinResp = r[3], noEnt = r[4], cots = r[5], seg = r[6], falt = r[7];
     var h = '<h2>Chatbot</h2><p class="sub">Conversaciones del asistente en el chatbot web y el tótem. El asistente usa el catálogo y el stock actualizados del ERP.</p>';
     h += '<div class="grid kpis">' + kpi('Consultas (período)', num(st.chatbot.consultas)) + kpi('Conversaciones', num(st.chatbot.conversaciones)) + (st.derivaciones ? kpi('Solicitudes derivadas', st.derivaciones.total, st.derivaciones.pendientes + ' pendientes') : '') + '</div>';
     h += '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:16px"><div class="card"><b>Consultas por día</b>' + barras(st.chatbot.serie, 'periodo', 'consultas') + '</div><div class="card"><b>Distribución por canal</b>' + hbarras(st.chatbot.por_canal.map(function (x) { return { canal: CANAL[x.canal] || x.canal, n: x.consultas != null ? x.consultas : x.cantidad }; }), 'canal', 'n') + '</div></div>';
@@ -66,6 +66,16 @@ function vChatbot() {
       h += '<h3>Preguntas sin respuesta</h3><div class="card"><p class="sub" style="margin:0 0 10px">Lo que los clientes buscaron y el asistente no encontró. Sirve para saber qué productos conviene agregar al catálogo.</p>' + tabla(['Pregunta del cliente', '#Veces', 'Tipo', 'Última vez'], sinResp.items.map(function (x) {
         return '<tr><td>' + esc(x.pregunta) + '</td><td class="num">' + x.veces + '</td><td>' + (x.tipo === 'fuera_de_tema' ? 'Fuera del tema' : 'Producto no encontrado') + '</td><td>' + fecha(x.ultima) + '</td></tr>';
       }), 'Todavía no hay preguntas sin respuesta.') + '</div>';
+    }
+    if (falt) {
+      h += '<h3>Lo que piden y no encuentran</h3><div class="card"><p class="sub" style="margin:0 0 10px">Búsquedas de clientes que no devolvieron ningún producto, de las más repetidas a las menos (' + num(falt.total) + ' en total). Sirven para decidir qué productos comprar o qué sinónimos agregar. No guardan datos personales y se borran solas a los 180 días.</p>' + tabla(['Frase', '#Veces', 'Última vez'].concat(puedeCfg ? [''] : []), falt.items.map(function (x) {
+        return '<tr><td>' + esc(x.frase) + '</td><td class="num">' + x.veces + '</td><td>' + esc(fecha(x.ultima)) + '</td>' + (puedeCfg ? '<td><button class="btn sec" data-quitar-falt="' + esc(x.frase) + '" type="button">Ya resuelto</button></td>' : '') + '</tr>';
+      }), 'Todavía no hay búsquedas sin resultado.') + '</div>';
+      setTimeout(function () {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-quitar-falt]'), function (b) {
+          b.addEventListener('click', function () { api('POST', '/chatbot/busquedas-sin-resultado/descartar', { frase: b.getAttribute('data-quitar-falt') }).then(function () { cargar(); }, function (er) { toast(er.message, true); }); });
+        });
+      }, 0);
     }
     if (noEnt) {
       h += '<h3>Lo que el asistente interno no entendió</h3><div class="card"><p class="sub" style="margin:0 0 10px">Frases que escribió el personal y el asistente interno no supo responder. Sirven para saber qué enseñarle.</p>' + tabla(['Frase', '#Veces', 'Última vez'], noEnt.items.map(function (x) {

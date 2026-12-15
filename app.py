@@ -36,6 +36,7 @@ import erp
 import errores
 import ia
 import plataforma
+import faltantes
 import privacidad
 import rutas_panel
 import sesiones_chat
@@ -867,6 +868,7 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
     if not resultados:
         sesion["ofrecer_derivar"] = True
         sesion["consulta_sin_resultado"] = texto[:200]
+        faltantes.anotar(empresa_id, texto)
         return ("No encontré productos en el catálogo que coincidan con tu búsqueda.\n"
                 "¿Quieres que dejemos tu consulta para que una persona del equipo la revise? Responde 'sí' o 'no', "
                 "o escribe tu nombre y un teléfono o correo para que te contacten."), None

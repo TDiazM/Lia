@@ -398,3 +398,6 @@ Pruebas: `tests/test_ia.py` (sin red, el envío se simula). Nota: la conexión r
 - **Limpieza automática:** al iniciar y cada 6 horas se anonimiza o borra lo vencido (las ventas se conservan, sin nombre ni contacto). Queda registro en `privacidad_log` y se puede ejecutar a mano desde el panel.
 - **Derechos de las personas:** en el panel (permiso `privacidad.gestionar`, rol cliente) se busca por correo o teléfono, se descarga una copia en JSON o se borran los datos. Queda auditado sin guardar el dato. Desde el chat, la persona escribe «borrar mis datos» o «privacidad».
 - El administrador general no ve ni gestiona datos de las empresas.
+
+## Búsquedas sin resultado (`faltantes.py`)
+Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin correos ni teléfonos) y cuántas veces se repitió. En el panel → **Chatbot** aparece «Lo que piden y no encuentran», de más a menos repetidas, con el botón «Ya resuelto» para quitar una frase. Úsalo para comprar productos o agregar sinónimos en `keywords.json`. Se borra solo a los 180 días.
