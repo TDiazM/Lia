@@ -129,7 +129,7 @@
     var html = '<h3 class="cat-titulo">' + esc(cat.nombre) + '</h3><div class="grid">' +
       C.PRODUCTOS.filter(function (p) { return p.cat === cat.id; }).map(function (p) {
         return '<article class="tarjeta' + (C.estado.real && p.disponible === false ? ' agotado' : '') + '" data-prod="' + esc(p.id) + '">' +
-          '<div class="foto">' + C.imagenSVG(p) + '</div>' +
+          '<div class="foto">' + C.imagenHTML(p) + '</div>' +
           '<h3>' + esc(p.nombre) + '</h3><p class="desc">' + esc(p.desc) + '</p>' +
           '<span class="precio">' + C.fmtCLP(p.precio) + '</span>' +
           '<div class="acc" data-acc-de="' + esc(p.id) + '">' + accionHTML(p) + '</div></article>';
@@ -157,7 +157,7 @@
     } else {
       cont.innerHTML = ls.map(function (l) {
         var p = l.p;
-        return '<div class="item"><div class="foto">' + C.imagenSVG(p) + '</div>' +
+        return '<div class="item"><div class="foto">' + C.imagenHTML(p) + '</div>' +
           '<div class="info"><b>' + esc(p.nombre) + '</b><small>' + C.fmtCLP(p.precio) + ' c/u</small></div>' +
           '<button type="button" class="quitar" data-acc="quitar" data-id="' + p.id + '" aria-label="Eliminar ' + esc(p.nombre) + '">🗑</button>' +
           '<div class="cant"><div class="stepper"><button type="button" data-acc="menos" data-id="' + p.id + '"' + (l.cant <= 1 ? ' disabled' : '') + ' aria-label="Quitar una unidad">−</button>' +

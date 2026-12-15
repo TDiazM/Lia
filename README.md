@@ -406,3 +406,8 @@ Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin
 - **Horario de atención** (panel → Chatbot → Configuración del asistente): se eligen los días y las horas. Si está activado y el cliente pide una persona fuera de horario, el chat se lo dice («atendemos lunes a viernes de 09:00 a 18:00…») y deja la solicitud registrada. No bloquea nada: solo informa.
 - **Copia por correo al cerrar:** al cerrar una solicitud del chat web, si el cliente dejó su correo se le envía la conversación y la solución. Es una casilla de la misma configuración (viene activada). Si el servidor no tiene correo configurado, queda anotado en el historial de la solicitud.
 - **«Escribiendo…»:** el cliente ve «escribiendo…» junto al nombre de quien lo atiende, y el trabajador ve «El cliente está escribiendo…» bajo el chat. Se guarda solo en memoria y desaparece a los 6 segundos sin teclas.
+
+## Categorías sugeridas y fotos en el tótem
+- `python sugerir_categorias.py` muestra (sin cambiar nada) qué categoría recibiría cada producto que no tiene una, según palabras de su nombre (82 % del catálogo actual). Con `--aplicar` las guarda tras confirmar y queda auditado; no toca productos que ya tienen categoría propia (salvo `--todas`). Las reglas están al inicio del archivo y se pueden editar.
+- El tótem muestra la foto real del producto (carpeta `img/productos`) y, si no hay foto o no carga, el ícono de siempre.
+- El administrador general ya no tiene el selector «Empresa que estás viendo»: no ve la operación interna de las empresas.

@@ -30,10 +30,9 @@ function pintarEncabezado() {
   if (admin && empAdmin && ctx.empresas) { var e = ctx.empresas.filter(function (x) { return String(x.id) === String(empAdmin); })[0]; if (e) nombre = e.nombre; }
   $('emp-nombre').textContent = nombre;
   var h = '';
-  if (admin && ctx.empresas) h += '<label style="font-size:12px">Empresa que estás viendo<select id="sel-emp">' + opciones(ctx.empresas.map(function (e) { return [e.id, e.nombre + (e.activa ? '' : ' (desactivada)')]; }), empAdmin || ctx.empresa.id) + '</select></label>';
+  // El administrador general no elige empresa aquí: no ve la operación interna de los clientes (privacidad).
   MenuCuenta.montar($('cuenta'), { nombre: ctx.usuario.nombre || ctx.usuario.usuario, cargo: ctx.usuario.rol_etiqueta, onClave: formClave });
   $('acciones').innerHTML = h;
-  var s = $('sel-emp'); if (s) s.addEventListener('change', function () { empAdmin = this.value; recargarContexto(); });
   var en = ['<a href="/chatbot">Chatbot de demostración</a>'];
   $('enlaces').innerHTML = en.join('');
 }

@@ -91,7 +91,8 @@
       prods.push({
         id: String(x.id), cat: id, nombre: String(x.nombre || ''), precio: Math.max(0, Math.round(Number(x.precio) || 0)),
         desc: (x.marca ? x.marca + ' · ' : '') + (x.estado_texto || ''), marca: x.marca || '',
-        tipo: tipoDe(x.nombre), color: colorDe(x.nombre), disponible: !!x.disponible, max: Math.max(0, parseInt(x.max, 10) || 0)
+        tipo: tipoDe(x.nombre), color: colorDe(x.nombre), disponible: !!x.disponible, max: Math.max(0, parseInt(x.max, 10) || 0),
+        imagen: (typeof x.imagen === 'string' && /^\/img\/productos\/[\w.-]+$/.test(x.imagen)) ? x.imagen : ''
       });
     });
     orden.sort(function (a, b) { return cats[b].n - cats[a].n; });
@@ -245,5 +246,17 @@
       '<ellipse cx="100" cy="176" rx="54" ry="8" fill="rgba(40,54,39,.18)"/>' + f + '</svg>';
   }
 
-  NS.Catalogo = { CATEGORIAS: CATEGORIAS, PRODUCTOS: PRODUCTOS, estado: estado, cargar: cargar, porId: porId, fmtCLP: fmtCLP, fmtFecha: fmtFecha, fmtHora: fmtHora, imagenSVG: imagenSVG };
+  // Foto real del producto si existe; si no carga (o no hay), se dibuja el ícono de siempre
+  function imagenHTML(p) {
+    if (!p.imagen) return imagenSVG(p);
+    return '<img class="foto-real" src="' + escSvg(p.imagen) + '" alt="' + escSvg(p.nombre) + '" data-id="' + escSvg(p.id) + '" loading="lazy" decoding="async">';
+  }
+  if (g.document && g.document.addEventListener) g.document.addEventListener('error', function (e) {
+    var im = e.target;
+    if (!im || im.tagName !== 'IMG' || !im.classList || !im.classList.contains('foto-real')) return;
+    var p = porId(im.getAttribute('data-id'));
+    if (p && im.parentNode) im.parentNode.innerHTML = imagenSVG(p);
+  }, true);
+
+  NS.Catalogo = { imagenHTML: imagenHTML, CATEGORIAS: CATEGORIAS, PRODUCTOS: PRODUCTOS, estado: estado, cargar: cargar, porId: porId, fmtCLP: fmtCLP, fmtFecha: fmtFecha, fmtHora: fmtHora, imagenSVG: imagenSVG };
 })(window);

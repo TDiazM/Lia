@@ -105,6 +105,7 @@ html.embed .pantalla { border-radius: 0; }
 @keyframes aparece { from { opacity: 0; transform: translateY(2.5cqw); } to { opacity: 1; transform: none; } }
 .foto { aspect-ratio: 1; border-radius: 2.4cqw; overflow: hidden; }
 .foto svg { display: block; width: 100%; height: 100%; }
+.foto img.foto-real { display: block; width: 100%; height: 100%; object-fit: cover; background: #fff; }
 .tarjeta h3 { margin: .6cqw 0 0; font-size: 3.1cqw; line-height: 1.25; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 7.8cqw; }
 .desc { margin: 0; font-size: 2.55cqw; line-height: 1.3; color: var(--f800); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 6.7cqw; }
 .precio { font-size: 4.4cqw; font-weight: 800; margin-top: auto; }
