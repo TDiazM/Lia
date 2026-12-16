@@ -76,7 +76,8 @@ class TestPrivacidad(VivoBase):
     def test_chat_agrega_el_aviso_cuando_pide_datos(self):
         r = self.chat("quiero hablar con una persona")
         self.assertIn("¿Cómo te llamas?", r)
-        self.assertIn("/privacidad?empresa=pits", r)
+        self.assertIn("Escribe «privacidad»", r)
+        self.assertNotIn("/privacidad?", r)             # nada de rutas sueltas dentro del chat
         self.assertNotIn("/privacidad", self.chat("hola", "w" + "d" * 32))
 
     def test_contacto_por_chat_queda_con_consentimiento(self):
@@ -194,10 +195,18 @@ class TestPrivacidad(VivoBase):
             nombre = c.execute("SELECT contacto_nombre FROM derivaciones").fetchone()[0]
         self.assertEqual(nombre, privacidad.ANONIMO)
 
+    def test_privacidad_en_el_chat_con_url_publica_da_el_enlace_completo(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"LIA_URL_PUBLICA": "https://lia.ejemplo.cl/"}):
+            r = self.chat("privacidad")
+        self.assertIn("https://lia.ejemplo.cl/privacidad?empresa=pits", r)
+
     def test_pregunta_por_privacidad_en_el_chat(self):
         r = self.chat("que hacen con mis datos personales")
-        self.assertIn("/privacidad?empresa=pits", r)
+        self.assertIn("90 días", r)
         self.assertIn("borrar mis datos", r)
+        self.assertNotIn("/privacidad?", r)             # sin URL pública configurada no se muestra ninguna ruta
 
     def test_frases_de_borrado_se_reconocen(self):
         from base import plegar

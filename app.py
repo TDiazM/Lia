@@ -734,8 +734,7 @@ def _procesar_mensaje(session_id: str, texto: str, empresa_id: int = 1, ip: str 
                 + (f" ({borrados} registro(s) asociados)." if borrados else ".")
                 + " Si dejaste tus datos en otro momento, indícame el correo o teléfono por escrito a la tienda y lo eliminan."), None
     if privacidad.pide_privacidad(texto_n):
-        return ("🔒 Solo pedimos tus datos cuando hace falta (por ejemplo, para que una persona del equipo te responda) y los borramos pasado un tiempo. "
-                f"Aviso completo: /privacidad?empresa={privacidad.codigo_de(empresa_id)}. Para eliminar lo que dejaste en esta conversación escribe «borrar mis datos»."), None
+        return privacidad.respuesta_privacidad(empresa_id), None
 
     sesion.pop("_tarjetas", None)       # solo la búsqueda de este mensaje puede dejar tarjetas
     hist = sesion.setdefault("historial", [])

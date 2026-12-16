@@ -169,9 +169,21 @@ def con_aviso(respuesta: str, empresa_id: int) -> str:
 
 
 def frase_chat(codigo: str = "pits") -> str:
-    """Línea corta que acompaña a toda pregunta de datos personales dentro del chat."""
-    return (f"🔒 Usaremos tus datos solo para contactarte por esta consulta, y los borramos pasado un tiempo. "
-            f"Aviso completo: /privacidad?empresa={codigo} · Para eliminarlos escribe «borrar mis datos».")
+    """Línea corta que acompaña a toda pregunta de datos personales dentro del chat (sin rutas ni enlaces que no se pueden tocar)."""
+    return ("🔒 Usaremos tus datos solo para contactarte por esta consulta, y los borramos pasado un tiempo. "
+            "Escribe «privacidad» para saber cómo los cuidamos o «borrar mis datos» para eliminarlos ahora.")
+
+
+def respuesta_privacidad(empresa_id: int) -> str:
+    """Lo que se contesta en el chat cuando alguien pregunta por sus datos: qué se guarda, por cuánto tiempo y cómo borrarlo."""
+    d_chat, d_sol = dias("conversaciones"), dias("solicitudes")
+    texto = ("🔒 Solo pedimos tus datos cuando hace falta, por ejemplo para que una persona del equipo te responda. "
+             f"Las conversaciones se borran solas a los {d_chat} días y las solicitudes de contacto a los {d_sol} días. "
+             "Si quieres que los eliminemos ahora, escribe «borrar mis datos».")
+    base = os.environ.get("LIA_URL_PUBLICA", "").strip().rstrip("/")
+    if base:
+        texto += f" Aviso completo: {base}/privacidad?empresa={codigo_de(empresa_id)}"
+    return texto
 
 
 _RE_BORRAR = re.compile(r"\b(?:borr\w+|elimin\w+|suprim\w+|quit\w+)\b.{0,25}\b(?:mis datos|mi informacion|mi correo|mi telefono|mi contacto|mi nombre)\b|\bmis datos\b.{0,25}\b(?:borr\w+|elimin\w+)\b")
