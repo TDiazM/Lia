@@ -450,6 +450,18 @@ class TestPedidosEnElAsistente(TestAsistenteInterno):
             self.assertEqual(r["ir"]["seccion"], "seguimiento")
         self.assertNotIn("No entendí", interno.responder(self.adm, "tengo solicitudes pendientes?")["respuesta"])
 
+    def test_solicitudes_por_estado(self):
+        import derivaciones
+        d = derivaciones.crear(1, "web", "sesion-y", "usuario_solicita_persona", "", {"nombre": "Luisa"})
+        self.assertIn("Luisa", interno.responder(self.adm, "solicitudes pendientes")["respuesta"])
+        self.assertIn("No hay solicitudes cerradas", interno.responder(self.adm, "solicitudes cerradas")["respuesta"])
+        derivaciones.cambiar_estado(1, self.adm.u, d["id"], "cerrada", "listo")
+        self.assertIn("No tienes solicitudes pendientes", interno.responder(self.adm, "solicitudes?")["respuesta"])
+        r = interno.responder(self.adm, "solicitudes cerradas")
+        self.assertIn("Luisa", r["respuesta"])
+        self.assertIn("Cerrada", r["respuesta"])
+        self.assertIn("Luisa", interno.responder(self.adm, "todas las solicitudes")["respuesta"])
+
     def test_solicitudes_sin_permiso(self):
         a = ctx("vendedor", 2)
         a.perms.discard("derivaciones.ver")

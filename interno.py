@@ -591,7 +591,7 @@ def _guia(c, t: str):
         return _pedidos_web(c)
 
     if re.search(r"\bsolicitud(?:es)?\b|\bconsultas? de (?:clientes?|usuarios?)\b|\bclientes? (?:esperando|esperan|pidieron|pidio)\b", t) and not re.search(r"\bcomo\b", t):
-        return _solicitudes(c)
+        return _solicitudes(c, t)
     if t.startswith("ayuda: como hacer algo"):
         temas = [("¿Cómo registro una venta?", "ventas.crear"), ("¿Cómo registro una compra?", "compras.gestionar"), ("¿Cómo anulo una venta?", "ventas.anular"),
                  ("¿Cómo cierro la caja?", "caja.operar"), ("¿Cómo corrijo el stock?", "inventario.ajustar"), ("¿Cómo exporto un reporte?", "reportes.ver"),
@@ -734,15 +734,27 @@ def _pedidos_web(c):
     return _r(f"Pedidos de la tienda por atender ({r['total']}):\n" + "\n".join(lineas) + resto, opciones=opciones, ir={"seccion": "pedidos", "etiqueta": "Abrir Pedidos"})
 
 
-def _solicitudes(c):
-    """Solicitudes de clientes (chatbot, atención en vivo) que siguen abiertas: pendientes y en atención."""
+def _solicitudes(c, t: str = ""):
+    """Solicitudes de clientes (chatbot, atención en vivo). Por defecto las abiertas; también por estado: cerradas, contactadas, en atención, todas."""
     if not _tiene(c, "derivaciones.ver"):
         return _sin_permiso("ver las solicitudes de clientes")
     import derivaciones
-    r = derivaciones.listar(c.emp, {"estado": "abiertas", "por_pagina": 5})
+    estados = (("cerrad", "cerrada", "cerradas"), ("contactad", "contactada", "contactadas"),
+               ("en atencion", "en_atencion", "en atención"))
+    estado, nombre = "abiertas", "abiertas"
+    if re.search(r"\b(?:todas|todos|historial|historico)\b", t):
+        estado, nombre = "", "en total"
+    else:
+        for clave, est, etiqueta in estados:
+            if clave in t:
+                estado, nombre = est, etiqueta
+                break
+    r = derivaciones.listar(c.emp, {"estado": estado, "por_pagina": 5})
     ir = {"seccion": "seguimiento", "etiqueta": "Abrir Seguimiento de solicitudes"}
     if not r["total"]:
-        return _r("No tienes solicitudes pendientes: todas las de tus clientes están atendidas.", ir=ir)
+        if estado == "abiertas":
+            return _r("No tienes solicitudes pendientes: todas las de tus clientes están atendidas.", ir=ir)
+        return _r("No hay solicitudes " + ("registradas todavía." if not estado else nombre + "."), ir=ir)
     lineas = []
     for d in r["items"]:
         quien = d.get("contacto_nombre") or "Cliente sin nombre"
@@ -750,7 +762,10 @@ def _solicitudes(c):
         lineas.append(f"• N° {d['id']} · {quien} ({medio}) · {d['estado_etiqueta']}\n   {d['motivo_etiqueta']}")
     n_pend = sum(1 for d in r["items"] if d["estado"] == "pendiente")
     resto = f"\n(Hay {r['total'] - len(r['items'])} más en Seguimiento de solicitudes.)" if r["total"] > len(r["items"]) else ""
-    cab = f"Tienes {r['total']} solicitud(es) abierta(s)" + (f", {n_pend} esperando respuesta" if n_pend else "") + ":"
+    if estado == "abiertas":
+        cab = f"Tienes {r['total']} solicitud(es) abierta(s)" + (f", {n_pend} esperando respuesta" if n_pend else "") + ":"
+    else:
+        cab = f"Solicitudes {nombre}: {r['total']}" + (" (las 5 más recientes)" if r["total"] > 5 else "") + ":"
     return _r(cab + "\n" + "\n".join(lineas) + resto, ir=ir)
 
 
