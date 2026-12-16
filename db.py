@@ -60,10 +60,6 @@ class _Errores:
 errores = _Errores()
 
 
-def error_de_integridad(exc) -> bool:
-    return isinstance(exc, _errores()[0])
-
-
 # ---------------------------------------------------------------- traducción de SQL (SQLite -> PostgreSQL)
 _RE_AUTO = re.compile(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT", re.I)
 _RE_CITEXT = re.compile(r"\bTEXT((?:\s+NOT\s+NULL)?(?:\s+UNIQUE)?(?:\s+DEFAULT\s+'[^']*')?)\s+COLLATE\s+NOCASE", re.I)

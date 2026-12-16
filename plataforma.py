@@ -335,10 +335,6 @@ class ConsultaPedidoEntrada(BaseModel):
     token: str = Field(..., min_length=10, max_length=80)
 
 
-class EstadoEntrada(BaseModel):
-    estado: int = Field(..., ge=0, le=3)
-
-
 def _pedido_dict(fila) -> dict:
     """Mismo formato que usa el navegador (totem/store.js): id = número de pedido."""
     return {

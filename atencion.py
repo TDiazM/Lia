@@ -348,14 +348,6 @@ def estado_publico(empresa_id: int, sesion: str) -> dict:
     return {"abierta": True, "estado": d["estado"], "atiende": atiende}
 
 
-def pidio_contacto(empresa_id: int, sesion: str):
-    """Solicitud abierta a la que ya se le pidió teléfono o correo y todavía no los tiene."""
-    d = abierta(empresa_id, sesion) if es_sesion_viva(sesion) else None
-    if d and d["contacto_pedido_en"] and not d["contacto_telefono"] and not d["contacto_correo"]:
-        return d
-    return None
-
-
 def cliente_escribe(empresa_id: int, sesion: str, ip: str = "") -> dict:
     """El widget avisa que el cliente está escribiendo (para que el trabajador lo vea)."""
     if not es_sesion_viva(sesion):

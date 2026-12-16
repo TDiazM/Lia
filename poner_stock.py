@@ -9,7 +9,6 @@ Uso (desde esta carpeta, con el entorno de la aplicación):
 import sys
 
 import base
-import db
 import erp
 import migraciones
 

@@ -17,7 +17,7 @@ import base
 import db
 import derivaciones
 import erp
-from base import ErrorNegocio, entero, fila_a_dict, filas_a_dicts, lectura
+from base import ErrorNegocio, entero, filas_a_dicts, lectura
 
 SECCIONES = ("ventas", "caja", "inventario", "chatbot", "derivaciones")
 GRANULARIDADES = {"dia": "substr({c},1,10)", "semana": None, "mes": "substr({c},1,7)"}

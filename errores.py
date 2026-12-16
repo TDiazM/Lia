@@ -18,7 +18,6 @@ import time
 import traceback
 
 import base
-import db
 
 RETENCION_DIAS = 30
 MAX_CORREOS_HORA = 10

@@ -48,9 +48,6 @@ function formClave(forzado) {
       .then(function () { m.cerrar(); toast('Contraseña cambiada'); if (forzado === true) iniciar(); }, function (er) { m.querySelector('#cm').innerHTML = '<div class="aviso">' + esc(er.message) + '</div>'; });
   });
 }
-function recargarContexto() {
-  return get('/contexto').then(function (c) { ctx = c; pintarEncabezado(); if (!ctx.secciones.some(function (s) { return s.id === seccion; })) seccion = 'inicio'; pintarMenu(); cargar(); });
-}
 function iniciar() {
   fetch(API + '/contexto', { credentials: 'same-origin' }).then(function (r) { if (r.status === 401) { irALogin(); throw new Error('login'); } return r.json(); }).then(function (c) {
     ctx = c;
