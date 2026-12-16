@@ -23,6 +23,8 @@ h3{font-size:16px;margin:30px 0 12px}
 .card+.card,.card+.grid,.grid+.card,.grid+.grid,.nota+.card,.sub+.grid{margin-top:16px}
 .kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .kpi .n{font-size:26px;font-weight:800;color:var(--forest-800)}
+.kpi{container-type:inline-size;min-width:0}
+.kpi .n.largo{font-size:clamp(15px,11cqw,22px);white-space:nowrap}   /* cifras largas ($154.807.780) se ajustan al ancho de su tarjeta */
 .kpi .l{font-size:11px;font-weight:700;color:rgba(40,54,39,.7);text-transform:uppercase;letter-spacing:.05em}
 .kpi .s{font-size:12px;color:rgba(40,54,39,.65)}
 .kpi.alerta .n{color:var(--terra-600)}

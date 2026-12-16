@@ -22,7 +22,7 @@ function fecha(iso) {
 }
 function tiene(p) { return ctx && ctx.permisos.indexOf(p) >= 0; }
 function $(id) { return document.getElementById(id); }
-function kpi(l, n, s, alerta) { return '<div class="card kpi' + (alerta ? ' alerta' : '') + '"><div class="l">' + esc(l) + '</div><div class="n">' + esc(n) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
+function kpi(l, n, s, alerta) { return '<div class="card kpi' + (alerta ? ' alerta' : '') + '"><div class="l">' + esc(l) + '</div><div class="n' + (String(n).length >= 10 ? ' largo' : '') + '">' + esc(n) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
 function variacion(actual, anterior) {      // texto de comparación con el período anterior
   if (anterior == null) return '';
   if (!anterior) return actual ? '▲ nuevo: antes no había' : 'igual que antes (0)';
