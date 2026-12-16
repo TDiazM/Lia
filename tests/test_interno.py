@@ -437,6 +437,24 @@ class TestPedidosEnElAsistente(TestAsistenteInterno):
             self.assertIn("Ana Pérez", r["respuesta"], frase)
             self.assertEqual(r["opciones"][0]["mensaje"], f"marca listo el pedido {n}")
 
+    def test_pregunta_por_solicitudes_pendientes(self):
+        import derivaciones
+        frases = ("tengo solicitudes pendientes?", "hay solicitudes", "solicitudes de clientes", "ver solicitudes")
+        for f in frases:
+            self.assertIn("No tienes solicitudes pendientes", interno.responder(self.adm, f)["respuesta"], f)
+        derivaciones.crear(1, "web", "sesion-x", "usuario_solicita_persona", "", {"nombre": "Pedro", "telefono": "+56911112222"})
+        for f in frases:
+            r = interno.responder(self.adm, f)
+            self.assertIn("Pedro", r["respuesta"], f)
+            self.assertIn("1 solicitud", r["respuesta"], f)
+            self.assertEqual(r["ir"]["seccion"], "seguimiento")
+        self.assertNotIn("No entendí", interno.responder(self.adm, "tengo solicitudes pendientes?")["respuesta"])
+
+    def test_solicitudes_sin_permiso(self):
+        a = ctx("vendedor", 2)
+        a.perms.discard("derivaciones.ver")
+        self.assertIn("no tiene permiso", interno.responder(a, "tengo solicitudes pendientes?")["respuesta"])
+
     def test_marcar_listo_y_retirado_pide_confirmacion(self):
         import tienda
         n = self.pedido()["numero"]
