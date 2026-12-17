@@ -1,4 +1,4 @@
-"""Avisos al cliente de la tienda web: correo de confirmación con QR, SMS de recordatorio y registro de envíos."""
+"""Avisos al cliente de la tienda web: correo de confirmación con QR, aviso de listo, recordatorio y registro de envíos."""
 import email
 import os
 import re
@@ -16,7 +16,6 @@ import privacidad
 import tienda
 from base import ErrorNegocio
 
-SMS_ENV = {"LIA_SMS_SID": "ACtest", "LIA_SMS_TOKEN": "secreto", "LIA_SMS_DESDE": "+15005550006"}
 SMTP_ENV = {"PITS_SMTP_USER": "tienda@ejemplo.cl", "PITS_SMTP_PASS": "clave"}
 
 
@@ -27,11 +26,9 @@ class Base(BaseTest):
         self.u = {"id": 1, "usuario": "adm", "rol": "cliente", "empresa_id": 1}
         self.p = erp.crear_producto(1, self.u, {"codigo": "C1", "nombre": "Cera Premium", "precio": 12000, "stock": 20, "categoria": "Protección", "marca": "Vintex",
                                                 "ubicacion": "B1", "stock_minimo": 2})
-        self.correos, self.smss = [], []
+        self.correos = []
         self._parches = [
             mock.patch.object(plataforma, "enviar_correo", side_effect=self._falso_correo),
-            mock.patch("notificaciones.urllib.request.urlopen", side_effect=self._falso_sms),
-            mock.patch.dict(os.environ, SMS_ENV),
         ]
         for x in self._parches:
             x.start()
@@ -41,15 +38,8 @@ class Base(BaseTest):
         self.correos.append({"destinos": destinos, "asunto": asunto, "texto": texto, "html": html, "imagenes": imagenes})
         return "enviado"
 
-    def _falso_sms(self, req, timeout=0):
-        self.smss.append({"url": req.full_url, "cuerpo": req.data.decode(), "auth": req.get_header("Authorization")})
-        r = mock.MagicMock()
-        r.status = 201
-        r.__enter__.return_value = r
-        return r
-
     def pedido(self, **extra):
-        d = {"nombre": "Ana Pérez", "correo": "ana@correo.cl", "telefono": "+56 9 1234 5678", "acepta_privacidad": True, "items": [{"id": self.p["id"], "cantidad": 2}]}
+        d = {"nombre": "Ana Pérez", "correo": "ana@correo.cl", "acepta_privacidad": True, "items": [{"id": self.p["id"], "cantidad": 2}]}
         d.update(extra)
         return tienda.crear_pedido(1, d)
 
@@ -90,21 +80,24 @@ class TestConfirmacionPorCorreo(Base):
         self.assertNotIn("ana@correo.cl", reg[0]["destino"])
         self.assertTrue(reg[0]["destino"].startswith("a***@"))
 
-    def test_sin_correo_no_se_envia_nada_al_comprar(self):
-        self.pedido(correo="", telefono="+56 9 1234 5678")
+    def test_el_correo_es_obligatorio(self):
+        with self.assertRaises(ErrorNegocio) as e:
+            self.pedido(correo="")
+        self.assertIn("Escribe tu correo", e.exception.mensaje)
         self.assertEqual(self.correos, [])
-        self.assertEqual(self.smss, [])          # el SMS es solo para recordar, no para confirmar
 
-    def test_campo_antiguo_contacto_sigue_funcionando(self):
-        a = self.pedido(correo="", telefono="", contacto="luis@correo.cl")
+    def test_no_se_guarda_celular_aunque_lo_manden(self):
+        r = self.pedido(telefono="+56 9 1234 5678")
+        self.assertEqual(self.fila(r["numero"])["telefono"], "")
+
+    def test_campo_antiguo_contacto_sigue_funcionando_si_es_un_correo(self):
+        a = self.pedido(correo="", contacto="luis@correo.cl")
         self.assertEqual(self.fila(a["numero"])["correo"], "luis@correo.cl")
-        b = self.pedido(correo="", telefono="", contacto="9 8765 4321")
-        f = self.fila(b["numero"])
-        self.assertEqual((f["correo"], f["telefono"]), ("", "9 8765 4321"))
+        with self.assertRaises(ErrorNegocio):
+            self.pedido(correo="", contacto="9 8765 4321")                   # un teléfono ya no sirve: se necesita correo
 
     def test_validaciones(self):
-        for datos, texto in (({"correo": "", "telefono": ""}, "correo o un celular"), ({"correo": "ana@", "telefono": ""}, "correo válido"),
-                             ({"correo": "", "telefono": "1234"}, "Celular")):
+        for datos, texto in (({"correo": ""}, "Escribe tu correo"), ({"correo": "ana@"}, "correo válido")):
             with self.assertRaises(ErrorNegocio) as e:
                 self.pedido(**datos)
             self.assertIn(texto, e.exception.mensaje)
@@ -119,7 +112,7 @@ class TestConfirmacionPorCorreo(Base):
         empresas.guardar_config(self.u, 1, {"tienda_avisos_activo": False})
         r = self.pedido()
         tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "listo")
-        self.assertEqual((self.correos, self.smss, self.log()), ([], [], []))
+        self.assertEqual((self.correos, self.log()), ([], []))
 
     def test_la_respuesta_dice_a_que_correo_se_envio_solo_si_el_correo_esta_listo(self):
         self.assertEqual(self.pedido()["correo_aviso"], "")
@@ -133,50 +126,23 @@ class TestConfirmacionPorCorreo(Base):
         self.assertIn("Av. Ejemplo 123", self.correos[0]["texto"])
 
 
-class TestSmsYRecordatorio(Base):
+class TestListoYRecordatorio(Base):
     def listo(self, r):
         return tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "listo")
 
-    def test_al_marcar_listo_llega_un_sms_y_un_correo(self):
+    def test_al_marcar_listo_llega_un_correo_con_el_codigo(self):
         r = self.pedido()
         self.listo(r)
-        self.assertEqual(len(self.smss), 1)
-        s = self.smss[0]
-        self.assertIn("api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json", s["url"])
-        self.assertTrue(s["auth"].startswith("Basic "))
-        self.assertIn("%2B56912345678", s["cuerpo"])               # número en formato internacional
-        self.assertIn("esta+listo+para+retirar", s["cuerpo"])
-        self.assertIn(self.fila(r["numero"])["codigo"].upper(), s["cuerpo"])             # el SMS lleva el código de retiro
-        self.assertNotIn(f"N+{r['numero']}", s["cuerpo"])
         self.assertEqual([m["asunto"].split(": ", 1)[1] for m in self.correos], ["Recibimos tu pedido", "Tu pedido está listo"])
-        self.assertEqual([(x["canal"], x["evento"]) for x in self.log()], [("correo", "confirmacion"), ("sms", "listo"), ("correo", "listo")])
+        self.assertIn(self.fila(r["numero"])["codigo"].upper(), self.correos[1]["texto"])
+        self.assertEqual([(x["canal"], x["evento"]) for x in self.log()], [("correo", "confirmacion"), ("correo", "listo")])
 
     def test_volver_a_listo_no_repite_el_aviso(self):
         r = self.pedido()
         self.listo(r)
         tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "por_preparar")
         self.listo(r)
-        self.assertEqual(len(self.smss), 1)
-
-    def test_sms_sin_configurar_se_anota_y_no_falla(self):
-        with mock.patch.dict(os.environ, {k: "" for k in SMS_ENV}):
-            r = self.pedido()
-            self.assertEqual(self.listo(r)["estado"], "listo")
-        self.assertEqual(self.smss, [])
-        self.assertIn(("sms", "listo", "no_configurado"), [(x["canal"], x["evento"], x["estado"]) for x in self.log()])
-
-    def test_celular_fijo_o_invalido_no_envia_sms(self):
-        r = self.pedido(telefono="22 345 6789")                    # fijo: 9 dígitos que no empiezan con 9
-        self.listo(r)
-        self.assertEqual(self.smss, [])
-        self.assertIn(("sms", "telefono_no_valido"), [(x["canal"], x["estado"]) for x in self.log()])
-
-    def test_error_del_proveedor_se_anota_sin_romper(self):
-        import urllib.error
-        r = self.pedido()
-        with mock.patch("notificaciones.urllib.request.urlopen", side_effect=urllib.error.HTTPError("u", 401, "x", {}, None)):
-            self.listo(r)
-        self.assertIn(("sms", "error: HTTP401"), [(x["canal"], x["estado"]) for x in self.log()])
+        self.assertEqual(len(self.correos), 2)                                    # confirmación + un solo aviso de listo
 
     def envejecer(self, r, dias):
         viejo = (base.ahora() - __import__("datetime").timedelta(days=dias)).isoformat(timespec="seconds")
@@ -189,19 +155,11 @@ class TestSmsYRecordatorio(Base):
         self.assertEqual(notificaciones.procesar_recordatorios(), 0)                # recién listo: todavía no
         self.envejecer(r, 3)
         self.assertEqual(notificaciones.procesar_recordatorios(), 1)
-        self.assertEqual(len(self.smss), 2)
-        self.assertIn("recordatorio", self.smss[1]["cuerpo"])
-        self.assertIn(self.fila(r["numero"])["codigo"].upper(), self.smss[1]["cuerpo"])
-        self.assertEqual(notificaciones.procesar_recordatorios(), 0)                # no se insiste
-        self.assertEqual(len(self.smss), 2)
-
-    def test_sin_celular_el_recordatorio_va_por_correo(self):
-        r = self.pedido(telefono="")
-        self.listo(r)
-        self.envejecer(r, 3)
-        notificaciones.procesar_recordatorios()
-        self.assertEqual(self.smss, [])
         self.assertIn("Recordatorio", self.correos[-1]["asunto"])
+        self.assertIn(self.fila(r["numero"])["codigo"].upper(), self.correos[-1]["texto"])
+        total = len(self.correos)
+        self.assertEqual(notificaciones.procesar_recordatorios(), 0)                # no se insiste
+        self.assertEqual(len(self.correos), total)
 
     def test_no_recuerda_pedidos_retirados_ni_si_esta_apagado(self):
         a = self.pedido()
@@ -261,11 +219,6 @@ class TestQrYFormatos(Base):
         self.assertEqual(notificaciones.leer_qr("B332B837"), (None, "b332b837"))
         self.assertIsNone(notificaciones.leer_qr("12345678"))                       # solo dígitos: es un número, no un código
 
-    def test_normalizar_telefono(self):
-        for entrada, esperado in (("+56 9 1234 5678", "+56912345678"), ("9 1234 5678", "+56912345678"), ("56912345678", "+56912345678"),
-                                  ("1234 5678", "+56912345678"), ("+1 415 555 2671", "+14155552671"), ("22 345 6789", ""), ("", ""), ("123", "")):
-            self.assertEqual(notificaciones.normalizar_telefono(entrada), esperado, entrada)
-
     def test_enmascarar(self):
         self.assertEqual(notificaciones.enmascarar("ana@correo.cl"), "a***@correo.cl")
         self.assertEqual(notificaciones.enmascarar("+56912345678"), "+56 9 **** 5678")
@@ -310,7 +263,7 @@ class TestPanelYPrivacidad(Base):
     def test_resumen_del_panel_y_prueba_de_correo(self):
         self.pedido()
         r = notificaciones.resumen_panel(1)
-        self.assertEqual((r["activo"], r["dias"], r["sms_listo"]), (True, 2, True))
+        self.assertEqual((r["activo"], r["dias"], "sms_listo" in r), (True, 2, False))
         self.assertEqual(len(r["registro"]), 1)
         with mock.patch.dict(os.environ, {k: "" for k in SMTP_ENV}):
             with self.assertRaises(ErrorNegocio) as e:
@@ -329,15 +282,14 @@ class TestPanelYPrivacidad(Base):
         cfg = empresas.guardar_config(self.u, 1, {"tienda_recordatorio_dias": 5})
         self.assertEqual(cfg["tienda_recordatorio_dias"], 5)
 
-    def test_borrar_datos_de_una_persona_quita_correo_celular_y_codigo(self):
+    def test_borrar_datos_de_una_persona_quita_correo_y_codigo(self):
         r = self.pedido()
         self.assertEqual(privacidad.exportar(1, "ana@correo.cl")["pedidos"][0]["numero"], self.vid(r["numero"]))
-        self.assertEqual(len(privacidad.exportar(1, "9 1234 5678")["pedidos"]), 1)      # también por celular
         privacidad.borrar(1, "ana@correo.cl")
         f = self.fila(r["numero"])
         self.assertEqual((f["correo"], f["telefono"], f["codigo"], f["contacto"]), ("", "", "", ""))
         tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "listo")
-        self.assertEqual(self.smss, [])                                                  # ya no se le avisa
+        self.assertEqual(len(self.correos), 1)                                           # solo la confirmación; ya no se le avisa
 
     def test_la_limpieza_borra_el_registro_viejo_junto_con_los_pedidos(self):
         r = self.pedido()

@@ -66,14 +66,14 @@ class TestTienda(BaseTest):
             tienda.productos(1, {"por_pagina": 5000})
 
     def test_pedido_descuenta_stock_y_queda_como_venta_de_la_tienda(self):
-        r = tienda.crear_pedido(1, {"nombre": "Ana Pérez", "contacto": "+56 9 1234 5678",
+        r = tienda.crear_pedido(1, {"nombre": "Ana Pérez", "contacto": "ana@correo.cl",
                                     "items": [{"id": self.sh["id"], "cantidad": 2}, {"id": self.ce["id"], "cantidad": 1}], "precio": 1}, "1.2.3.4")
         self.assertEqual(r["total"], 2 * 5990 + 12000)                  # el precio lo pone el servidor, no el navegador
         self.assertEqual(erp.obtener_producto(1, self.sh["id"])["stock"], 8)
         v = erp.listar_ventas(1, {})["items"][0]
         self.assertEqual((v["vendedor"], v["metodo_pago"], v["estado"]), ("Tienda web", "otro", "completada"))
         self.assertIn("Ana Pérez", v["cliente"])
-        self.assertIn("+56 9 1234 5678", v["cliente"])
+        self.assertIn("ana@correo.cl", v["cliente"])
 
     def test_no_exige_caja_abierta_ni_altera_el_efectivo_esperado(self):
         erp.abrir_caja(1, self.u, 10000)

@@ -183,24 +183,17 @@ def _avisar(funcion, empresa_id: int, venta_id: int):
 
 
 def _contactos(datos: dict) -> tuple:
-    """(correo, celular, texto de contacto). Acepta los campos nuevos «correo» y «telefono» y el antiguo «contacto» (uno solo: correo o teléfono)."""
+    """(correo, celular, texto de contacto). El aviso al cliente es solo por correo: se acepta «correo» y, por compatibilidad, un «contacto» que sea un correo."""
     correo = una_linea(datos.get("correo"), "Correo", 120)
-    telefono = una_linea(datos.get("telefono"), "Celular", 30)
-    antiguo = una_linea(datos.get("contacto"), "Contacto", 80)
-    if antiguo:
-        if "@" in antiguo:
-            correo = correo or antiguo
-        else:
-            telefono = telefono or antiguo
+    telefono = ""                                  # ya no se pide celular (no se envían SMS); la columna queda por los pedidos antiguos
+    antiguo = una_linea(datos.get("contacto"), "Contacto", 120)
+    if antiguo and "@" in antiguo:
+        correo = correo or antiguo
     if correo and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", correo):
         raise ErrorNegocio("Correo: escribe un correo válido (por ejemplo, nombre@correo.cl).")
-    if telefono:
-        digitos = re.sub(r"\D", "", telefono)
-        if not re.fullmatch(r"[\d\s+().\-]+", telefono) or not 8 <= len(digitos) <= 15:
-            raise ErrorNegocio("Celular: escribe al menos 8 dígitos (por ejemplo, +56 9 1234 5678).")
-    if not correo and not telefono:
-        raise ErrorNegocio("Escribe un correo o un celular para avisarte de tu pedido.")
-    return correo, telefono, " · ".join(x for x in (telefono, correo) if x)
+    if not correo:
+        raise ErrorNegocio("Escribe tu correo para enviarte la confirmación y el código de retiro.")
+    return correo, telefono, correo
 
 
 def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:

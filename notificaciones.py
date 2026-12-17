@@ -1,20 +1,18 @@
-"""Avisos al cliente de la tienda web: correo de confirmación con código QR y recordatorio por SMS.
+"""Avisos al cliente de la tienda web: correo de confirmación con código QR, aviso de «listo» y recordatorio.
 
 Qué hace
   1. Al lanzar el pedido: correo con el detalle y un código QR para retirarlo (si el cliente dejó correo).
-  2. Cuando el equipo marca el pedido «listo para retirar»: SMS (si dejó celular) y correo (si dejó correo).
-  3. Si pasan N días sin retirarlo: un único recordatorio por SMS (o por correo si no dejó celular).
+  2. Cuando el equipo marca el pedido «listo para retirar»: correo con el código de retiro.
+  3. Si pasan N días sin retirarlo: un único recordatorio por correo.
   4. Si el pedido se cancela: correo avisándolo.
 Todo se envía en segundo plano: un aviso que falla NUNCA afecta la compra ni el trabajo del equipo.
 
 Qué necesita (todo opcional; sin esto simplemente no se envía y queda anotado en el registro)
-  Correo: PITS_SMTP_USER y PITS_SMTP_PASS (las mismas que ya usa el resto del sistema).
-  SMS:    LIA_SMS_SID, LIA_SMS_TOKEN y LIA_SMS_DESDE (cuenta de Twilio: SID, token y número o remitente).
+  Correo: PITS_SMTP_USER y PITS_SMTP_PASS (las mismas que ya usa el resto del sistema; por ejemplo, una cuenta de Gmail con contraseña de aplicación).
           Las claves se guardan solo en /etc/lia.env; nunca en el código ni en la base de datos.
 Privacidad: se avisa solo a quien aceptó el aviso al comprar; el registro de envíos guarda el destino enmascarado
-(ej. j***@gmail.com, +56 9 **** 1234) y se borra junto con los pedidos.
+(ej. j***@gmail.com) y se borra junto con los pedidos.
 """
-import base64
 import html
 import io
 import os
@@ -22,9 +20,6 @@ import re
 import secrets
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from datetime import timedelta
 
 import base
@@ -37,10 +32,6 @@ _hilo = {"activo": False}
 
 
 # ---------------------------------------------------------------- configuración
-def sms_configurado() -> bool:
-    return all(os.environ.get(k, "").strip() for k in ("LIA_SMS_SID", "LIA_SMS_TOKEN", "LIA_SMS_DESDE"))
-
-
 def correo_configurado() -> bool:
     return plataforma.correo_configurado()
 
@@ -54,23 +45,6 @@ def _config(empresa_id: int) -> dict:
 
 
 # ---------------------------------------------------------------- datos de contacto
-def normalizar_telefono(valor) -> str:
-    """Celular en formato internacional (+569XXXXXXXX). Devuelve '' si no sirve para SMS (por ejemplo, un fijo o un número corto)."""
-    v = str(valor or "").strip()
-    if not v:
-        return ""
-    digitos = re.sub(r"\D", "", v)
-    if v.startswith("+"):
-        return "+" + digitos if 8 <= len(digitos) <= 15 else ""
-    if digitos.startswith("56") and len(digitos) == 11:
-        return "+" + digitos
-    if len(digitos) == 9 and digitos.startswith("9"):
-        return "+56" + digitos
-    if len(digitos) == 8:                      # «1234 5678» sin el 9 inicial: se asume celular chileno
-        return "+569" + digitos
-    return ""
-
-
 def enmascarar(destino: str) -> str:
     d = str(destino or "")
     if "@" in d:
@@ -129,28 +103,6 @@ def leer_qr(texto: str):
 
 
 # ---------------------------------------------------------------- envío
-def enviar_sms(telefono: str, texto: str) -> str:
-    """SMS por Twilio con la librería estándar. Devuelve 'enviado', 'no_configurado', 'telefono_no_valido' o 'error: Tipo'. Nunca lanza errores."""
-    if not sms_configurado():
-        return "no_configurado"
-    destino = normalizar_telefono(telefono)
-    if not destino:
-        return "telefono_no_valido"
-    try:
-        sid, token, desde = (os.environ[k].strip() for k in ("LIA_SMS_SID", "LIA_SMS_TOKEN", "LIA_SMS_DESDE"))
-        url = f"https://api.twilio.com/2010-04-01/Accounts/{urllib.parse.quote(sid)}/Messages.json"
-        cuerpo = urllib.parse.urlencode({"To": destino, "From": desde, "Body": texto}).encode()
-        req = urllib.request.Request(url, data=cuerpo, method="POST")
-        req.add_header("Authorization", "Basic " + base64.b64encode(f"{sid}:{token}".encode()).decode())
-        req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=15) as r:      # noqa: S310 - la URL es fija (api.twilio.com)
-            return "enviado" if 200 <= r.status < 300 else f"error: HTTP{r.status}"
-    except urllib.error.HTTPError as e:
-        return f"error: HTTP{e.code}"
-    except Exception as e:      # noqa: BLE001 - nunca se devuelve el texto del error: podría incluir datos sensibles
-        return "error: " + type(e).__name__
-
-
 def enviar_correo(destino: str, asunto: str, texto: str, html_cuerpo: str = "", imagenes=None) -> str:
     return plataforma.enviar_correo([destino], asunto, texto, html=html_cuerpo or None, imagenes=imagenes)
 
@@ -233,20 +185,6 @@ def _correo_de_pedido(empresa_id: int, venta_id: int, evento: str):
     _registrar(empresa_id, p["numero"], "correo", evento, p["correo"], estado)
 
 
-def _sms_de_pedido(empresa_id: int, venta_id: int, evento: str):
-    p = _pedido(empresa_id, venta_id)
-    if p is None or not p["telefono"]:
-        return False
-    nombre = re.sub(r"[^\w .&-]", "", p["emp_nombre"])[:30]
-    if evento == "listo":
-        texto = f"{nombre}: tu pedido esta listo para retirar. Codigo de retiro: {codigo_visible(p['codigo'])}. Pago al retirar."
-    else:
-        texto = f"{nombre}: recordatorio, tu pedido te espera en la tienda. Codigo de retiro: {codigo_visible(p['codigo'])}. Pago al retirar."
-    estado = enviar_sms(p["telefono"], texto)
-    _registrar(empresa_id, p["numero"], "sms", evento, p["telefono"], estado)
-    return estado == "enviado"
-
-
 # ---------------------------------------------------------------- eventos (los llama tienda.py; siempre en segundo plano)
 def _en_segundo_plano(funcion, *args):
     import atencion
@@ -267,7 +205,6 @@ def _aviso_listo(empresa_id: int, venta_id: int):
     p = _pedido(empresa_id, venta_id)
     if p is None or p["avisado_listo_en"]:          # un pedido que vuelve a «listo» no genera un segundo aviso
         return
-    _sms_de_pedido(empresa_id, venta_id, "listo")
     _correo_de_pedido(empresa_id, venta_id, "listo")
     with transaccion() as c:
         c.execute("UPDATE tienda_pedidos SET avisado_listo_en = ? WHERE venta_id = ?", (ahora_iso(), venta_id))
@@ -290,12 +227,11 @@ def procesar_recordatorios() -> int:
         corte = (base.ahora() - timedelta(days=cfg["dias"])).strftime("%Y-%m-%dT%H:%M:%S")
         with lectura() as c:
             ids = [f[0] for f in c.execute("SELECT venta_id FROM tienda_pedidos WHERE empresa_id = ? AND estado = 'listo' AND recordatorio_en IS NULL "
-                                           "AND COALESCE(avisado_listo_en, actualizado) < ? AND (telefono != '' OR correo != '') ORDER BY venta_id LIMIT 200", (eid, corte)).fetchall()]
+                                           "AND COALESCE(avisado_listo_en, actualizado) < ? AND correo != '' ORDER BY venta_id LIMIT 200", (eid, corte)).fetchall()]
         for vid in ids:
             with transaccion() as c:          # se marca primero: si algo falla, no se insiste en cada vuelta
                 c.execute("UPDATE tienda_pedidos SET recordatorio_en = ? WHERE venta_id = ?", (ahora_iso(), vid))
-            if not _sms_de_pedido(eid, vid, "recordatorio"):
-                _correo_de_pedido(eid, vid, "recordatorio")        # sin celular o sin SMS configurado: llega por correo
+            _correo_de_pedido(eid, vid, "recordatorio")
             enviados += 1
     return enviados
 
@@ -323,7 +259,7 @@ def resumen_panel(empresa_id: int) -> dict:
     with lectura() as c:
         reg = [dict(f) for f in c.execute("SELECT pedido_numero, canal, evento, destino, estado, creado FROM notificaciones_log WHERE empresa_id = ? ORDER BY id DESC LIMIT 15", (empresa_id,)).fetchall()]
     return {"activo": cfg["activo"], "dias": cfg["dias"], "retiro": cfg["retiro"],
-            "correo_listo": correo_configurado(), "sms_listo": sms_configurado(), "registro": reg}
+            "correo_listo": correo_configurado(), "registro": reg}
 
 
 def probar_correo(empresa_id: int, destino: str) -> dict:

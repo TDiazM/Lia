@@ -338,7 +338,7 @@ CONFIG_EMPRESA_POR_DEFECTO = {
     "horario_desde": "09:00",
     "horario_hasta": "18:00",
     "copia_cierre": True,            # al cerrar una solicitud, enviar al cliente (si dejó correo) una copia de la conversación
-    "tienda_avisos_activo": True,    # avisar al cliente de la tienda web (correo con QR, SMS de recordatorio)
+    "tienda_avisos_activo": True,    # avisar al cliente de la tienda web (correo con QR y recordatorio)
     "tienda_recordatorio_dias": 2,   # días sin retirar un pedido «listo» antes del recordatorio (0 = no recordar)
     "tienda_retiro_info": "",        # texto de retiro que va en los correos (dirección, horario)
 }
@@ -466,7 +466,7 @@ def migrar():
             _agregar_columna(c, "derivaciones", "escalada_en", "TEXT")
             _agregar_columna(c, "derivaciones", "contacto_pedido_en", "TEXT")
             _agregar_columna(c, "derivaciones", "solucion", "TEXT NOT NULL DEFAULT ''")
-            # Avisos al cliente de la tienda web (correo con QR, SMS de recordatorio)
+            # Avisos al cliente de la tienda web (correo con QR y recordatorio)
             _agregar_columna(c, "tienda_pedidos", "correo", "TEXT NOT NULL DEFAULT ''")
             _agregar_columna(c, "tienda_pedidos", "telefono", "TEXT NOT NULL DEFAULT ''")
             _agregar_columna(c, "tienda_pedidos", "codigo", "TEXT NOT NULL DEFAULT ''")

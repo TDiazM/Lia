@@ -90,7 +90,7 @@ def aviso(empresa_id: int) -> dict:
          "parrafos": ["Solo pedimos datos cuando son necesarios para lo que solicitas:",
                       "• Nombre, teléfono o correo: para que una persona del equipo te responda cuando pides hablar con alguien o dejas una consulta.",
                       "• Correo: para enviarte una cotización o hacerle seguimiento si lo pides.",
-                      "• Nombre, correo y celular en un pedido de la tienda: para enviarte la confirmación con tu código QR y avisarte por SMS cuando esté listo para retirar.",
+                      "• Nombre y correo en un pedido de la tienda: para enviarte la confirmación con tu código QR y avisarte por correo cuando esté listo para retirar.",
                       "• Lo que escribes en el chat (por ejemplo, los productos que buscas): para responderte y mejorar la atención.",
                       "No usamos tus datos para publicidad ni los vendemos."]},
         {"titulo": "Por qué podemos usarlos",

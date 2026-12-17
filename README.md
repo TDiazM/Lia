@@ -413,11 +413,11 @@ Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin
 - El administrador general ya no tiene el selector «Empresa que estás viendo»: no ve la operación interna de las empresas.
 
 
-## Avisos al cliente de la tienda web: correo con QR y recordatorio por SMS (`notificaciones.py`)
+## Avisos al cliente de la tienda web: correo con QR, aviso de listo y recordatorio (`notificaciones.py`)
 Qué recibe el cliente que compra en la tienda:
-1. **Al lanzar el pedido:** correo con el detalle, el total y un **código QR** para retirarlo (si dejó correo).
-2. **Cuando el equipo marca el pedido «listo»** (en el panel o con el asistente): SMS (si dejó celular) y correo.
-3. **Si pasan N días sin retirarlo** (por defecto 2): un único recordatorio por SMS (por correo si no dejó celular).
+1. **Al lanzar el pedido:** correo con el detalle, el total y un **código QR** para retirarlo (el correo es obligatorio al comprar).
+2. **Cuando el equipo marca el pedido «listo»** (en el panel o con el asistente): correo con su **código de retiro**.
+3. **Si pasan N días sin retirarlo** (por defecto 2): un único recordatorio por correo.
 4. **Si se cancela el pedido:** correo avisándolo.
 
 El QR contiene el código del pedido (`PITS-123-ab12cd34`). En «Pedidos» el buscador entiende ese texto: un lector de QR o de código de barras
@@ -432,12 +432,6 @@ activan/desactivan, se elige el número de días del recordatorio, se escribe el
 PITS_SMTP_USER=tucorreo@gmail.com
 PITS_SMTP_PASS=contraseña-de-aplicacion-de-16-letras      # Gmail: Cuenta Google → Seguridad → Contraseñas de aplicaciones
 ```
-**SMS** (opcional; necesita una cuenta de pago de Twilio u otro proveedor compatible; sin estas variables simplemente no se envían SMS y queda anotado):
-```
-LIA_SMS_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-LIA_SMS_TOKEN=el-token-de-twilio
-LIA_SMS_DESDE=+1XXXXXXXXXX                                 # número o remitente aprobado en Twilio
-```
 Después de editar `/etc/lia.env`: `sudo systemctl restart lia`. Las claves nunca van en el código ni en la base de datos.
-Los SMS son solo para celulares (+56 9…); un teléfono fijo se omite. Cada SMS tiene costo según tu proveedor: por eso solo se envían dos por pedido como máximo.
-Privacidad: se avisa solo a quien aceptó el aviso al comprar; «borrar mis datos» elimina también el correo y el celular del pedido.
+El sistema no envía SMS: los avisos son solo por correo (sin costo). El cliente ve su **código de retiro** (8 caracteres), no el número interno del pedido.
+Privacidad: se avisa solo a quien aceptó el aviso al comprar; «borrar mis datos» elimina también el correo y el código del pedido.

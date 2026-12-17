@@ -61,7 +61,7 @@ function pintarPedidosWeb(cont) {
     pintarAvisosPedidos();
   });
 }
-// Avisos al cliente: correo de confirmación con QR y recordatorio por SMS (ver notificaciones.py)
+// Avisos al cliente: correo de confirmación con QR, aviso de listo y recordatorio (ver notificaciones.py)
 function pintarAvisosPedidos() {
   var caja = $('ped-avisos'); if (!caja) return;
   get('/pedidos/avisos').then(function (r) {
@@ -69,17 +69,17 @@ function pintarAvisosPedidos() {
     var puede = tiene('pedidos.gestionar');
     var estadoServ = function (ok, nombre, ayuda) { return '<span class="badge ' + (ok ? '' : 'b-ama') + '">' + nombre + ': ' + (ok ? 'listo para enviar' : 'sin configurar') + '</span>' + (ok ? '' : ' <span class="sub" style="margin:0">' + ayuda + '</span>'); };
     var nombresEvento = { confirmacion: 'Confirmación con QR', listo: 'Pedido listo', recordatorio: 'Recordatorio', anulado: 'Pedido cancelado', prueba: 'Prueba' };
-    var h = '<div class="card" style="margin-top:12px"><b>Avisos al cliente</b><p class="sub">Al comprar, el cliente recibe un correo con el detalle y un código QR para retirar. Cuando marcas el pedido como listo le llega un SMS, y si pasan unos días sin retirarlo, un recordatorio. Si falla un envío, la compra no se ve afectada.</p>' +
-      '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' + estadoServ(r.correo_listo, 'Correo', 'Falta configurar el correo del servidor.') + estadoServ(r.sms_listo, 'SMS', 'Falta la cuenta de SMS del servidor (opcional).') + '</div>' +
+    var h = '<div class="card" style="margin-top:12px"><b>Avisos al cliente</b><p class="sub">Al comprar, el cliente recibe un correo con el detalle y un código QR para retirar. Cuando marcas el pedido como listo le llega otro correo, y si pasan unos días sin retirarlo, un recordatorio. Si falla un envío, la compra no se ve afectada.</p>' +
+      '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' + estadoServ(r.correo_listo, 'Correo', 'Falta configurar el correo del servidor.') + '</div>' +
       '<div class="filtros"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="av-activo"' + (r.activo ? ' checked' : '') + (puede ? '' : ' disabled') + '> Avisar a los clientes</label>' +
       '<label>Recordar a los (días sin retirar; 0 = no recordar)<input id="av-dias" type="number" min="0" max="30" value="' + esc(r.dias) + '"' + (puede ? '' : ' disabled') + '></label>' +
       '<label style="flex:2">Texto de retiro para los correos (dirección y horario)<input id="av-retiro" maxlength="200" value="' + esc(r.retiro) + '" placeholder="Retira en Av. Ejemplo 123, lunes a viernes de 10 a 19 h"' + (puede ? '' : ' disabled') + '></label></div>' +
       (puede ? '<div class="row" style="margin-top:8px"><button class="btn" id="av-guardar">Guardar</button><button class="btn sec" id="av-probar">Enviarme un correo de prueba</button></div>' : '') +
       '<div style="margin-top:12px"><b style="font-size:13px">Últimos avisos</b>' +
-      tabla(['Fecha', 'Pedido', 'Aviso', 'Canal', 'Destino', 'Resultado'], (r.registro || []).map(function (x) {
+      tabla(['Fecha', 'Pedido', 'Aviso', 'Destino', 'Resultado'], (r.registro || []).map(function (x) {
         var bien = x.estado === 'enviado';
-        return '<tr><td>' + fecha(x.creado) + '</td><td>' + (x.pedido_numero ? '#' + x.pedido_numero : '—') + '</td><td>' + esc(nombresEvento[x.evento] || x.evento) + '</td><td>' + (x.canal === 'sms' ? 'SMS' : 'Correo') + '</td><td>' + esc(x.destino) + '</td><td>' +
-          badge(bien ? 'Enviado' : (x.estado === 'no_configurado' ? 'Sin configurar' : (x.estado === 'telefono_no_valido' ? 'Celular no válido' : 'Falló')), bien ? '' : 'b-ama') + '</td></tr>';
+        return '<tr><td>' + fecha(x.creado) + '</td><td>' + (x.pedido_numero ? '#' + x.pedido_numero : '—') + '</td><td>' + esc(nombresEvento[x.evento] || x.evento) + '</td><td>' + esc(x.destino) + '</td><td>' +
+          badge(bien ? 'Enviado' : (x.estado === 'no_configurado' ? 'Sin configurar' : 'Falló'), bien ? '' : 'b-ama') + '</td></tr>';
       }), 'Todavía no se ha enviado ningún aviso.') + '</div></div>';
     caja.innerHTML = h;
     if (!puede) return;

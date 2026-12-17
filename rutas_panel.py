@@ -293,7 +293,7 @@ def registrar(app):
         c = _contexto(request, "ventas.anular", mutar=True)
         return tienda.anular_pedido(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
 
-    # avisos al cliente de la tienda web (correo con QR y recordatorio por SMS)
+    # avisos al cliente de la tienda web (correo con QR, aviso de listo y recordatorio)
     @app.get(P + "/pedidos/avisos")
     @api
     def pedidos_avisos(request: Request):
