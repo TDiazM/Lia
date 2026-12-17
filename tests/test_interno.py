@@ -168,9 +168,9 @@ class TestComprensionDeMensajes(BaseTest):
         self.assertTrue(r["confirmar"])
 
     def test_excel_de_caja_explica_la_descarga(self):
-        r = interno.responder(self.adm, "excel de caja")
+        r = interno.responder(self.adm, "como bajo el excel de caja")
         self.assertIn("Excel", r["respuesta"])
-        self.assertIn("cierres", r["respuesta"])
+        self.assertIn("cierre anterior", r["respuesta"])
         self.assertIn("Reportes", interno.responder(self.adm, "como exporto en excel")["respuesta"])
 
     def test_producto_cuyo_nombre_contiene_caja_sigue_apareciendo(self):
@@ -517,3 +517,91 @@ class TestAyudaSegunPermisos(TestAsistenteInterno):
                 r = interno.responder(ctx(rol, uid), tema)["respuesta"]
                 self.assertNotIn("no tiene permiso", r, tema)
                 self.assertNotIn("No entendí", r, tema)
+
+
+class TestExportarCierreDeCajaDesdeElAsistente(TestAsistenteInterno):
+    def cerrar_con_asistente(self, monto=10000):
+        interno.confirmar(self.adm, interno.responder(self.adm, "abre la caja con 10000")["confirmar"]["token"], True)
+        return interno.confirmar(self.adm, interno.responder(self.adm, f"cierra la caja con {monto}")["confirmar"]["token"], True)
+
+    def test_al_cerrar_la_caja_ofrece_el_cierre_en_los_tres_formatos(self):
+        r = self.cerrar_con_asistente()
+        self.assertIn("Caja cerrada", r["respuesta"])
+        self.assertIn("cuadra exacto", r["respuesta"])
+        self.assertEqual([d["params"]["formato"] for d in r["descargas"]], ["xlsx", "pdf", "csv"])
+        cid = erp.historial_cierres(1)[0]["id"]
+        for d in r["descargas"]:
+            self.assertEqual(d["ruta"], f"/caja/{cid}/exportar")
+
+    def test_cierra_con_diferencia_y_lo_dice(self):
+        r = self.cerrar_con_asistente(9000)
+        self.assertIn("Faltan $1.000", r["respuesta"])
+
+    def test_pide_el_cierre_en_cada_formato(self):
+        self.cerrar_con_asistente()
+        for frase, formato in (("exporta el cierre de caja en excel", "xlsx"), ("dame el cierre de caja en pdf", "pdf"),
+                               ("descargar cierre de caja csv", "csv"), ("cierre de caja de hoy en pdf", "pdf")):
+            r = interno.responder(self.adm, frase)
+            self.assertEqual([d["params"]["formato"] for d in r["descargas"]], [formato], frase)
+            self.assertIsNone(r["confirmar"], frase)                       # «cierre de caja» al exportar no cierra nada
+        self.assertEqual(len(interno.responder(self.adm, "exportar cierre de caja")["descargas"]), 3)          # sin formato: los tres
+
+    def test_los_archivos_de_los_botones_se_generan_de_verdad(self):
+        import reportes
+        r = self.cerrar_con_asistente()
+        for d in r["descargas"]:
+            cid = int(d["ruta"].split("/")[2])
+            datos, mime, nombre = reportes.exportar_caja(erp.reporte_caja(1, cid), d["params"]["formato"], "Pits")
+            self.assertTrue(datos)
+            self.assertTrue(nombre.endswith(d["params"]["formato"]))
+
+    def test_exportar_no_cierra_la_caja_abierta(self):
+        interno.confirmar(self.adm, interno.responder(self.adm, "abre la caja con 5000")["confirmar"]["token"], True)
+        r = interno.responder(self.adm, "exporta el cierre de caja en excel")
+        self.assertIn("todavía está abierta", r["respuesta"])
+        self.assertEqual(len(r["descargas"]), 1)
+        self.assertTrue(erp.caja_actual(1)["abierta"])
+
+    def test_sin_cierres_o_fecha_inexistente(self):
+        self.assertIn("No encontré cierres", interno.responder(self.adm, "exporta el cierre de caja en excel")["respuesta"])
+        self.cerrar_con_asistente()
+        r = interno.responder(self.adm, "cierre de caja de ayer en pdf")
+        self.assertIn("No encontré cierres", r["respuesta"])
+        self.assertFalse(r.get("descargas"))
+        self.assertIn("No encontré cierres", interno.responder(self.adm, "cierre de caja del 01/01/2020 en excel")["respuesta"])
+
+    def test_pregunta_como_se_exporta_sigue_explicando(self):
+        r = interno.responder(self.adm, "¿cómo exporto el cierre de caja en excel?")
+        self.assertIn("pedírmelo", r["respuesta"])
+        self.assertFalse(r.get("descargas"))
+
+    def test_sin_permiso_de_caja_no_hay_descargas(self):
+        a = ctx("atencion", 3)
+        a.perms.discard("caja.ver")
+        r = interno.responder(a, "exporta el cierre de caja en excel")
+        self.assertIn("no tiene permiso", r["respuesta"])
+        self.assertFalse(r.get("descargas"))
+
+    def test_fechas_en_el_texto(self):
+        self.assertEqual(interno._fecha_en_texto("cierre del 05/03/2024")[:2], ("2024-03-05", "2024-03-05"))
+        self.assertEqual(interno._fecha_en_texto("cierre 2024-03-05")[0], "2024-03-05")
+        self.assertIsNone(interno._fecha_en_texto("cierre de ayer"))
+        self.assertIsNone(interno._fecha_en_texto("cierre del 31/02/2024"))
+        self.assertIsNone(interno._fecha_en_texto("cierre del 01/01/2099"))
+
+
+class TestListaDeFunciones(TestAsistenteInterno):
+    def test_que_puedes_hacer_lista_las_funciones_segun_el_rol(self):
+        for frase in ("¿Qué puedes hacer?", "que haces", "tus funciones", "para qué sirves"):
+            r = interno.responder(self.adm, frase)
+            self.assertIn("Esto es lo que puedo hacer", r["respuesta"], frase)
+            self.assertIn("exporta el cierre de caja", r["respuesta"], frase)
+            self.assertIn("registrar una venta", r["respuesta"], frase)
+        a = interno.responder(ctx("atencion", 3), "qué puedes hacer")["respuesta"]
+        self.assertNotIn("registrar una venta", a)
+        self.assertNotIn("cierre de caja", a)
+        self.assertIn("Ayudar", a)
+
+    def test_cada_opcion_sugerida_tras_la_lista_se_entiende(self):
+        for op in interno.responder(self.adm, "que puedes hacer")["sugerencias"]:
+            self.assertNotIn("No entendí", interno.responder(self.adm, op)["respuesta"], op)

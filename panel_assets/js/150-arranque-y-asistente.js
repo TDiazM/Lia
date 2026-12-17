@@ -110,6 +110,15 @@ function montarAsistente() {
       }
     });
     if (r.ir && ctx.secciones.some(function (x) { return x.id === r.ir.seccion; })) { var fi = fila(d), bi = document.createElement('button'); bi.type = 'button'; bi.className = 'asis-si'; bi.textContent = r.ir.etiqueta; bi.addEventListener('click', function () { irA(r.ir.seccion); if (window.innerWidth <= 600) cerrar(); }); fi.appendChild(bi); }
+    if (r.descargas && r.descargas.length) {        // botones para bajar archivos (por ahora, el cierre de caja); solo rutas conocidas del panel
+      var fd = fila(d);
+      r.descargas.forEach(function (x) {
+        if (!x || !/^\/caja\/\d+\/exportar$/.test(String(x.ruta || ''))) return;
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = '⬇ ' + x.etiqueta;
+        b.setAttribute('aria-label', 'Descargar ' + x.etiqueta);
+        b.addEventListener('click', function () { descargar(x.ruta, x.params || {}); }); fd.appendChild(b);
+      });
+    }
     if (r.opciones && r.opciones.length) { var f = fila(d); r.opciones.forEach(function (o) { var b = document.createElement('button'); b.type = 'button'; b.className = 'asis-op'; b.textContent = o.texto; b.addEventListener('click', function () { enviar(o.mensaje, o.etiqueta || o.texto); }); f.appendChild(b); }); }
     if (r.confirmar) {
       var f2 = fila(d), si = document.createElement('button'), no = document.createElement('button');

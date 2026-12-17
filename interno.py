@@ -21,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import base
 import erp
@@ -136,11 +136,12 @@ def _corregir_producto(c, texto: str) -> str:
     return " ".join(salida)
 
 
-_SALUDOS = {"hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "ayuda", "ayudame", "que puedes hacer", "que haces", "menu", "opciones"}
+_SALUDOS = {"hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "hey", "ayuda", "ayudame", "menu", "opciones"}
 
 _AYUDA = [
     (("excel de caja", "pdf de caja", "csv de caja", "exportar caja", "descargar caja", "cierre de caja en", "caja en excel", "caja en pdf", "caja en csv"), "caja.ver",
-     "Para bajar una caja: en «Caja», en la lista de cierres anteriores, cada cierre tiene botones para descargarlo en Excel, CSV o PDF. Solo se puede descargar una caja ya cerrada."),
+     "Para bajar un cierre de caja puedes pedírmelo aquí mismo: «exporta el cierre de caja en Excel», «cierre de ayer en PDF» o «cierre del 12/12 en CSV». "
+     "También está en «Caja»: cada cierre anterior tiene botones para descargarlo en Excel, CSV o PDF."),
     (("reporte", "reportes", "exportar", "excel", "pdf", "csv", "informe", "descargar"), "reportes.ver",
      "Para un reporte: «Reportes», elige las fechas y toca «Generar reporte». Cada tabla se puede bajar en Excel, CSV o PDF. "
      "En «Inventario» y «Ventas» también hay botones para exportar la lista. Los indicadores se comparan con el período anterior de la misma duración."),
@@ -589,9 +590,6 @@ def _guia(c, t: str):
                   "Antes de cambiar algo te pido confirmación.")
     if t == "pedidos de la tienda":
         return _pedidos_web(c)
-
-    if re.search(r"\bsolicitud(?:es)?\b|\bconsultas? de (?:clientes?|usuarios?)\b|\bclientes? (?:esperando|esperan|pidieron|pidio)\b", t) and not re.search(r"\bcomo\b", t):
-        return _solicitudes(c, t)
     if t.startswith("ayuda: como hacer algo"):
         temas = [("¿Cómo registro una venta?", "ventas.crear"), ("¿Cómo registro una compra?", "compras.gestionar"), ("¿Cómo anulo una venta?", "ventas.anular"),
                  ("¿Cómo cierro la caja?", "caja.operar"), ("¿Cómo corrijo el stock?", "inventario.ajustar"), ("¿Cómo exporto un reporte?", "reportes.ver"),
@@ -769,6 +767,126 @@ def _solicitudes(c, t: str = ""):
     return _r(cab + "\n" + "\n".join(lineas) + resto, ir=ir)
 
 
+_FORMATOS_CAJA = (("xlsx", "Excel", r"\bexcel\b|\bxlsx\b|\bplanilla\b|\bhoja de calculo\b"), ("pdf", "PDF", r"\bpdf\b|\bimprimir\b|\bimprime\b"), ("csv", "CSV", r"\bcsv\b"))
+
+
+def _fecha_en_texto(t: str):
+    """«12/12», «12-12-2026» o «2026-12-12» → (desde, hasta, título) de ese día; None si no hay fecha."""
+    hoy = base.ahora()
+    con_anio = True
+    m = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", t)
+    if m:
+        a, mes, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.search(r"\b(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\b", t)
+        if not m:
+            return None
+        d, mes = int(m.group(1)), int(m.group(2))
+        con_anio = bool(m.group(3))
+        a = int(m.group(3)) if con_anio else hoy.year
+        if a < 100:
+            a += 2000
+    try:
+        dia = datetime(a, mes, d)
+    except ValueError:
+        return None
+    if dia.date() > hoy.date():
+        if con_anio:
+            return None                              # una fecha futura con año explícito no existe en el historial
+        try:
+            dia = datetime(a - 1, mes, d)            # «12/12» dicho en enero: se entiende el del año pasado
+        except ValueError:
+            return None
+    f = dia.strftime("%Y-%m-%d")
+    return f, f, f"del {dia.strftime('%d/%m/%Y')}"
+
+
+def _descargas_caja(caja_id: int, fecha: str, formatos) -> list:
+    """Botones de descarga de un cierre; el panel los baja con la misma ruta que usa la pantalla «Caja»."""
+    corto = f"{fecha[8:10]}/{fecha[5:7]}"
+    return [{"etiqueta": f"{etq} · {corto}", "ruta": f"/caja/{int(caja_id)}/exportar", "params": {"formato": fm}} for fm, etq in formatos]
+
+
+def _linea_cierre(d: dict) -> str:
+    dif = d.get("diferencia")
+    estado = "" if dif is None else (" · cuadra exacto" if dif == 0 else (f" · sobran {_pesos(dif)}" if dif > 0 else f" · faltan {_pesos(-dif)}"))
+    f = str(d["fecha"])
+    return f"• {f[8:10]}/{f[5:7]}/{f[:4]} · cerró {d.get('cerrada_por') or '—'} · ventas {_pesos(d.get('total_ventas'))}{estado}"
+
+
+def _exportar_caja(c, t: str):
+    """«Exporta el cierre de caja en Excel», «cierre de ayer en pdf»: entrega los botones de descarga del cierre pedido."""
+    if not _tiene(c, "caja.ver"):
+        return _sin_permiso("ver y exportar la caja")
+    formatos = [(fm, etq) for fm, etq, rx in _FORMATOS_CAJA if re.search(rx, t)] or [(fm, etq) for fm, etq, _ in _FORMATOS_CAJA]
+    per = _fecha_en_texto(t) or _periodo(t)
+    filtros = {"limite": 5}
+    if per:
+        filtros.update(desde=per[0], hasta=per[1])
+    try:
+        cierres = erp.historial_cierres(c.emp, filtros if per else {"limite": 1})
+    except ErrorNegocio as e:
+        return _r(e.mensaje)
+    abierta = erp.caja_actual(c.emp)
+    if not cierres:
+        if abierta["abierta"] and (not per or per[2] == "hoy"):
+            cj = abierta["caja"]
+            return _r("La caja de hoy todavía está abierta, así que aún no tiene cierre. Cuando la cierres te dejo los botones aquí mismo. "
+                      "Mientras tanto puedes bajar el informe parcial (lo que lleva hasta ahora):",
+                      descargas=_descargas_caja(cj["id"], str(cj["fecha"]), formatos), ir={"seccion": "caja", "etiqueta": "Abrir Caja"})
+        donde = f" {per[2]}" if per else ""
+        return _r(f"No encontré cierres de caja{donde}. Prueba con otra fecha, por ejemplo «cierre de caja de ayer en Excel» o «cierre del 12/12 en PDF».")
+    desc = []
+    for d in cierres:
+        desc += _descargas_caja(d["id"], str(d["fecha"]), formatos)
+    titulo = f"Cierre de caja {per[2]}" if per else "Último cierre de caja"
+    cab = (titulo + ":") if len(cierres) == 1 else f"Cierres de caja {per[2] if per else ''} (los {len(cierres)} más recientes):".replace("  ", " ")
+    pie = "\nHay una caja abierta ahora; cuando la cierres podrás bajar su cierre desde aquí." if abierta["abierta"] and not per else ""
+    return _r(cab + "\n" + "\n".join(_linea_cierre(d) for d in cierres) + "\nElige el formato que necesitas:" + pie,
+              descargas=desc, ir={"seccion": "caja", "etiqueta": "Abrir Caja"})
+
+
+def _capacidades(c) -> dict:
+    """Lista de lo que este usuario puede pedirle al asistente (solo lo que su rol permite)."""
+    def si(*perm):
+        return any(_tiene(c, p) for p in perm)
+    bloques = []
+    consultas = []
+    if si("catalogo.ver", "inventario.ver"):
+        consultas.append("precio y stock de un producto («¿cuánto queda de cera?»)")
+    if si("inventario.ver"):
+        consultas.append("qué está agotado o con stock bajo")
+    if si("ventas.ver"):
+        consultas.append("resumen del día, ventas por período, más y menos vendidos")
+    if si("caja.ver"):
+        consultas.append("estado de la caja")
+    if si("pedidos.ver"):
+        consultas.append("pedidos de la tienda web por atender")
+    if si("derivaciones.ver"):
+        consultas.append("solicitudes de clientes (pendientes, cerradas…)")
+    if consultas:
+        bloques.append("Consultar:\n" + "\n".join("• " + x for x in consultas))
+    acciones = []
+    if si("ventas.crear"):
+        acciones.append("registrar una venta («vende 2 microfibra en efectivo»)")
+    if si("ventas.anular"):
+        acciones.append("anular una venta")
+    if si("inventario.mover"):
+        acciones.append("sumar stock («agrega 5 de shampoo»)")
+    if si("inventario.ajustar"):
+        acciones.append("ajustar stock o cambiar el stock mínimo")
+    if si("pedidos.gestionar"):
+        acciones.append("marcar pedidos web como listos o retirados")
+    if si("caja.operar"):
+        acciones.append("abrir y cerrar la caja")
+    if acciones:
+        bloques.append("Hacer (siempre con tu confirmación):\n" + "\n".join("• " + x for x in acciones))
+    if si("caja.ver"):
+        bloques.append("Exportar:\n• el cierre de caja en Excel, PDF o CSV («exporta el cierre de caja en Excel», «cierre de ayer en PDF»)")
+    bloques.append("Ayudar: te explico cómo hacer cualquier tarea del sistema («¿cómo anulo una venta?») y te llevo a la pantalla correcta.")
+    return _r("Esto es lo que puedo hacer por ti:\n\n" + "\n\n".join(bloques), sugerencias=_menu(c)[:6])
+
+
 def _a_pedido_estado(c, num: int, estado: str):
     if not _tiene(c, "pedidos.gestionar"):
         return _sin_permiso("cambiar el estado de los pedidos")
@@ -848,6 +966,8 @@ def responder(c, mensaje: str) -> dict:
         return _r("El mensaje es muy largo. Escríbelo más corto, por favor.")
     t = _numeros(_corregir(re.sub(r"\s+", " ", plegar(original)).strip(" ¿?¡!.")))
 
+    if re.fullmatch(r"(?:que|qué)? ?(?:puedes|sabes|podes) hacer|que haces|que funciones tienes|funciones|tus funciones|cuales son tus funciones|que sabes|que sabes hacer|para que sirves", t):
+        return _capacidades(c)
     if t in _SALUDOS or t.startswith(("hola", "buenas", "buenos")) and len(t.split()) <= 3:
         return _presentacion(c)
 
@@ -867,6 +987,11 @@ def responder(c, mensaje: str) -> dict:
     if re.search(r"\b(?:generar|genera|hacer|haz|sacar|saca|crear|dame|quiero|necesito)\b.*\b(?:reporte|informe)\b", t) and _tiene(c, "reportes.ver"):
         return _r("Los reportes completos (con fechas, gráficos y descargas) se generan en la pantalla «Reportes». Desde aquí te puedo adelantar lo básico:",
                   ir={"seccion": "reportes", "etiqueta": "Abrir Reportes"}, sugerencias=[x for x in ("Resumen de hoy", "Más vendidos", "Qué está agotado") if x in _menu(c)])
+
+    # Exportar el cierre de caja (antes que «cerrar la caja», porque comparten palabras)
+    if re.search(r"\bcaja\b|\bcierres?\b", t) and re.search(r"\b(?:excel|xlsx|pdf|csv|planilla|exporta\w*|descarga\w*|baja\w*|bajar|imprim\w*|informe|reporte)\b", t) \
+            and not re.search(r"\bcomo\b|\bdonde\b|\bque hago\b", t):
+        return _exportar_caja(c, t)
 
     # Acciones
     pregunta_de_ayuda = bool(re.search(r"\b(?:como|donde|que hago|pasos)\b", t))      # «¿cómo cierro la caja?» se explica, no se ejecuta
@@ -896,6 +1021,9 @@ def responder(c, mensaje: str) -> dict:
 
     if re.search(r"\bpedidos?\b", t) and re.search(r"\b(?:web|tienda|pendientes?|nuevos?|por preparar|por atender|hay|llegaron|entraron|ver|mostrar|muestra)\b", t) and not re.search(r"\bcomo\b", t):
         return _pedidos_web(c)
+
+    if re.search(r"\bsolicitud(?:es)?\b|\bconsultas? de (?:clientes?|usuarios?)\b|\bclientes? (?:esperando|esperan|pidieron|pidio)\b", t) and not re.search(r"\bcomo\b", t):
+        return _solicitudes(c, t)
 
     # Gráficos y estadísticas: están en «Reportes» (aquí solo se adelanta lo básico)
     if re.search(r"\bgrafic\w*|\bestadistic\w*|\btendencias?\b|\bevolucion\b|\bdashboard\b|\bcurva de ventas\b|\bventas por (?:dia|mes|semana|vendedor|metodo)\b", t):
@@ -989,8 +1117,14 @@ def confirmar(c, token: str, aceptar: bool) -> dict:
         if a == "cerrar_caja":
             if not _tiene(c, "caja.operar"):
                 return _sin_permiso("cerrar la caja")
-            erp.cerrar_caja(c.emp, c.u, d["monto"], "Cerrada desde el asistente interno", c.ip)
-            return _r(f"Caja cerrada con {_pesos(d['monto'])} contados. Puedes ver la diferencia en «Caja».")
+            rep = erp.cerrar_caja(c.emp, c.u, d["monto"], "Cerrada desde el asistente interno", c.ip)
+            cj = rep["caja"]
+            dif = cj.get("diferencia") or 0
+            estado = "El efectivo cuadra exacto." if dif == 0 else (f"Sobran {_pesos(dif)} respecto de lo esperado." if dif > 0 else f"Faltan {_pesos(-dif)} respecto de lo esperado.")
+            if _tiene(c, "caja.ver"):
+                return _r(f"Caja cerrada con {_pesos(d['monto'])} contados. {estado} Descarga el cierre del día:",
+                          descargas=_descargas_caja(cj["id"], str(cj["fecha"]), [(fm, etq) for fm, etq, _ in _FORMATOS_CAJA]))
+            return _r(f"Caja cerrada con {_pesos(d['monto'])} contados. {estado}")
     except ErrorNegocio as e:
         return _r("No pude hacerlo: " + e.mensaje)
     return _r("No reconocí esa acción.")
