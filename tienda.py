@@ -18,6 +18,7 @@ import re
 
 import base
 import erp
+import notificaciones
 from base import ErrorNegocio, ahora_iso, auditar, entero, lectura, plegar, transaccion, una_linea
 from erp import _like
 
@@ -173,12 +174,41 @@ def _contacto(valor) -> str:
     raise ErrorNegocio("Contacto: escribe un teléfono (mínimo 8 dígitos) o un correo válido.")
 
 
+def _avisar(funcion, empresa_id: int, venta_id: int):
+    """Los avisos al cliente nunca deben romper una compra ni un cambio de estado."""
+    try:
+        funcion(empresa_id, venta_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"[tienda] no se pudo avisar al cliente: {type(e).__name__}")
+
+
+def _contactos(datos: dict) -> tuple:
+    """(correo, celular, texto de contacto). Acepta los campos nuevos «correo» y «telefono» y el antiguo «contacto» (uno solo: correo o teléfono)."""
+    correo = una_linea(datos.get("correo"), "Correo", 120)
+    telefono = una_linea(datos.get("telefono"), "Celular", 30)
+    antiguo = una_linea(datos.get("contacto"), "Contacto", 80)
+    if antiguo:
+        if "@" in antiguo:
+            correo = correo or antiguo
+        else:
+            telefono = telefono or antiguo
+    if correo and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", correo):
+        raise ErrorNegocio("Correo: escribe un correo válido (por ejemplo, nombre@correo.cl).")
+    if telefono:
+        digitos = re.sub(r"\D", "", telefono)
+        if not re.fullmatch(r"[\d\s+().\-]+", telefono) or not 8 <= len(digitos) <= 15:
+            raise ErrorNegocio("Celular: escribe al menos 8 dígitos (por ejemplo, +56 9 1234 5678).")
+    if not correo and not telefono:
+        raise ErrorNegocio("Escribe un correo o un celular para avisarte de tu pedido.")
+    return correo, telefono, " · ".join(x for x in (telefono, correo) if x)
+
+
 def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
     """Registra el pedido del cliente como una venta de la «Tienda web». Los precios y el stock los decide el servidor."""
     nombre = una_linea(datos.get("nombre"), "Nombre", 60, obligatorio=True)
     if len(nombre) < 2:
         raise ErrorNegocio("Nombre: escribe tu nombre.")
-    contacto = _contacto(datos.get("contacto"))
+    correo, telefono, contacto = _contactos(datos)
     crudos = datos.get("items")
     if not isinstance(crudos, list) or not crudos:
         raise ErrorNegocio("Tu carrito está vacío.")
@@ -197,12 +227,14 @@ def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
     v = erp.crear_venta(empresa_id, usuario, {"metodo_pago": "otro", "cliente": cliente,
                                               "items": [{"producto_id": pid, "cantidad": n} for pid, n in pedido.items()]}, set(), ip, exigir_caja=False)
     with transaccion() as c:
-        c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, nombre, contacto, estado, actualizado) VALUES (?,?,?,?,?,?)",
-                  (v["id"], empresa_id, nombre, contacto, "por_preparar", ahora_iso()))
+        c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, nombre, contacto, correo, telefono, codigo, estado, actualizado) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (v["id"], empresa_id, nombre, contacto, correo, telefono, notificaciones.token_nuevo(), "por_preparar", ahora_iso()))
         if datos.get("acepta_privacidad") is True:
             import privacidad
             privacidad.marcar_consentimiento(c, "tienda_pedidos", "venta_id", v["id"])
+    _avisar(notificaciones.pedido_creado, empresa_id, v["id"])
     return {"ok": True, "numero": v["numero"], "total": v["total"], "cliente": nombre, "contacto": contacto,
+            "correo_aviso": notificaciones.enmascarar(correo) if correo and notificaciones.correo_configurado() else "",
             "items": [{"nombre": i["nombre"], "cantidad": i["cantidad"], "precio": i["precio_unitario"], "subtotal": i["subtotal"]} for i in v["items"]],
             "mensaje": "Pedido registrado. Retíralo en la tienda indicando este número; el pago se realiza al retirar."}
 
@@ -233,9 +265,16 @@ def listar_pedidos(empresa_id: int, f: dict) -> dict:
         raise ErrorNegocio("Estado no válido.")
     q = str(f.get("q") or "").strip()[:60]
     if q:
+        qr = None if q.lstrip("#").isdigit() else notificaciones.leer_qr(q)       # lo que lee un lector de QR: «PITS-123-ab12cd34»
         if q.lstrip("#").isdigit():
             donde.append("v.numero = ?")
             params.append(int(q.lstrip("#")))
+        elif qr:
+            donde.append("v.numero = ?")
+            params.append(qr[0])
+            if qr[1]:
+                donde.append("t.codigo = ?")
+                params.append(qr[1])
         else:
             donde.append("(LOWER(COALESCE(t.nombre, v.cliente)) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(t.contacto, '')) LIKE ? ESCAPE '\\')")
             params += [_like(q.lower())] * 2
@@ -281,10 +320,13 @@ def cambiar_estado(empresa_id: int, usuario: dict, venta_id: int, estado: str, i
             raise ErrorNegocio("Ese pedido está anulado.", 409)
         if v["actual"] == "retirado" and estado != "retirado":
             raise ErrorNegocio("Ese pedido ya fue retirado.", 409)
-        if v["actual"] != estado:
+        cambio = v["actual"] != estado
+        if cambio:
             c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, estado, actualizado) VALUES (?,?,?,?) "
                       "ON CONFLICT (venta_id) DO UPDATE SET estado = excluded.estado, actualizado = excluded.actualizado", (venta_id, empresa_id, estado, ahora_iso()))
             auditar(c, empresa_id, usuario, "pedido_web.estado", "venta", venta_id, {"numero": v["numero"], "de": v["actual"], "a": estado}, ip)
+    if cambio and estado == "listo":
+        _avisar(notificaciones.pedido_listo, empresa_id, venta_id)
     return {"ok": True, "id": venta_id, "numero": v["numero"], "estado": estado, "estado_texto": ESTADOS[estado]}
 
 
@@ -298,4 +340,5 @@ def anular_pedido(empresa_id: int, usuario: dict, venta_id: int, motivo: str, ip
     if v["actual"] == "retirado":
         raise ErrorNegocio("Ese pedido ya fue retirado. Si el cliente lo devuelve, anula la venta desde «Ventas».", 409)
     erp.anular_venta(empresa_id, usuario, venta_id, motivo, ip)
+    _avisar(notificaciones.pedido_anulado, empresa_id, venta_id)
     return {"ok": True, "id": venta_id, "estado": "anulado", "estado_texto": ESTADOS["anulado"]}

@@ -30,6 +30,7 @@ import erp
 import errores
 import faltantes
 import interno
+import notificaciones
 import permisos
 import plataforma
 import privacidad
@@ -291,6 +292,30 @@ def registrar(app):
     def pedidos_web_anular(vid: int, request: Request, datos: dict = Body(...)):
         c = _contexto(request, "ventas.anular", mutar=True)
         return tienda.anular_pedido(c.emp, c.u, vid, _cuerpo(datos).get("motivo", ""), c.ip)
+
+    # avisos al cliente de la tienda web (correo con QR y recordatorio por SMS)
+    @app.get(P + "/pedidos/avisos")
+    @api
+    def pedidos_avisos(request: Request):
+        c = _contexto(request, "pedidos.ver")
+        return notificaciones.resumen_panel(c.emp)
+
+    @app.put(P + "/pedidos/avisos")
+    @api
+    def pedidos_avisos_guardar(request: Request, datos: dict = Body(...)):
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
+        claves = {"activo": "tienda_avisos_activo", "dias": "tienda_recordatorio_dias", "retiro": "tienda_retiro_info"}
+        d = {destino: _cuerpo(datos)[k] for k, destino in claves.items() if k in _cuerpo(datos)}
+        empresas.guardar_config(c.u, c.emp, d, c.ip)
+        return notificaciones.resumen_panel(c.emp)
+
+    @app.post(P + "/pedidos/avisos/probar")
+    @api
+    def pedidos_avisos_probar(request: Request):
+        c = _contexto(request, "pedidos.gestionar", mutar=True)
+        with base.lectura() as cx:
+            f = cx.execute("SELECT correo FROM usuarios WHERE id = ?", (c.u["id"],)).fetchone()
+        return notificaciones.probar_correo(c.emp, f["correo"] if f else "")
 
     @app.get(P + "/pedidos/totem")
     @api

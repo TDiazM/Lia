@@ -411,3 +411,33 @@ Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin
 - `python sugerir_categorias.py` muestra (sin cambiar nada) qué categoría recibiría cada producto que no tiene una, según palabras de su nombre (82 % del catálogo actual). Con `--aplicar` las guarda tras confirmar y queda auditado; no toca productos que ya tienen categoría propia (salvo `--todas`). Las reglas están al inicio del archivo y se pueden editar.
 - El tótem muestra la foto real del producto (carpeta `img/productos`) y, si no hay foto o no carga, el ícono de siempre.
 - El administrador general ya no tiene el selector «Empresa que estás viendo»: no ve la operación interna de las empresas.
+
+
+## Avisos al cliente de la tienda web: correo con QR y recordatorio por SMS (`notificaciones.py`)
+Qué recibe el cliente que compra en la tienda:
+1. **Al lanzar el pedido:** correo con el detalle, el total y un **código QR** para retirarlo (si dejó correo).
+2. **Cuando el equipo marca el pedido «listo»** (en el panel o con el asistente): SMS (si dejó celular) y correo.
+3. **Si pasan N días sin retirarlo** (por defecto 2): un único recordatorio por SMS (por correo si no dejó celular).
+4. **Si se cancela el pedido:** correo avisándolo.
+
+El QR contiene el código del pedido (`PITS-123-ab12cd34`). En «Pedidos» el buscador entiende ese texto: un lector de QR o de código de barras
+conectado al computador lo escribe solo, y el pedido aparece. Si el código no coincide, no aparece.
+
+Todo se envía en segundo plano: si falla un aviso, la compra y el trabajo del equipo no se ven afectados. En «Pedidos → Tienda web → Avisos al cliente» se
+activan/desactivan, se elige el número de días del recordatorio, se escribe el texto de retiro (dirección y horario) y se ve el registro de los últimos envíos
+(con el destino enmascarado). El botón «Enviarme un correo de prueba» sirve para comprobar el correo del servidor.
+
+**Correo** (el mismo del resto del sistema, en `/etc/lia.env`):
+```
+PITS_SMTP_USER=tucorreo@gmail.com
+PITS_SMTP_PASS=contraseña-de-aplicacion-de-16-letras      # Gmail: Cuenta Google → Seguridad → Contraseñas de aplicaciones
+```
+**SMS** (opcional; necesita una cuenta de pago de Twilio u otro proveedor compatible; sin estas variables simplemente no se envían SMS y queda anotado):
+```
+LIA_SMS_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+LIA_SMS_TOKEN=el-token-de-twilio
+LIA_SMS_DESDE=+1XXXXXXXXXX                                 # número o remitente aprobado en Twilio
+```
+Después de editar `/etc/lia.env`: `sudo systemctl restart lia`. Las claves nunca van en el código ni en la base de datos.
+Los SMS son solo para celulares (+56 9…); un teléfono fijo se omite. Cada SMS tiene costo según tu proveedor: por eso solo se envían dos por pedido como máximo.
+Privacidad: se avisa solo a quien aceptó el aviso al comprar; «borrar mis datos» elimina también el correo y el celular del pedido.

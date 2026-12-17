@@ -241,6 +241,14 @@ def guardar_config(actor: dict, empresa_id: int, datos: dict, ip: str = "") -> d
         d_, h_ = cambios.get("horario_desde", cfg.get("horario_desde")), cambios.get("horario_hasta", cfg.get("horario_hasta"))
         if d_ >= h_:
             raise ErrorNegocio("La hora de término debe ser posterior a la de inicio.")
+    if "tienda_avisos_activo" in datos:
+        if not isinstance(datos["tienda_avisos_activo"], bool):
+            raise ErrorNegocio("«Avisar a los clientes» debe ser Sí o No.")
+        cambios["tienda_avisos_activo"] = datos["tienda_avisos_activo"]
+    if "tienda_recordatorio_dias" in datos:
+        cambios["tienda_recordatorio_dias"] = entero(datos["tienda_recordatorio_dias"], "Días para el recordatorio", 0, 30)
+    if "tienda_retiro_info" in datos:
+        cambios["tienda_retiro_info"] = base.una_linea(datos["tienda_retiro_info"], "Información de retiro", 200)
     if "privacidad_responsable" in datos:
         cambios["privacidad_responsable"] = base.una_linea(datos["privacidad_responsable"], "Responsable de los datos", 120)
     if "privacidad_correo" in datos:

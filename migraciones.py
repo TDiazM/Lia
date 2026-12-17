@@ -314,6 +314,17 @@ CREATE TABLE IF NOT EXISTS tienda_pedidos (
     actualizado TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tienda_ped ON tienda_pedidos(empresa_id, estado);
+CREATE TABLE IF NOT EXISTS notificaciones_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    pedido_numero INTEGER,
+    canal TEXT NOT NULL,
+    evento TEXT NOT NULL,
+    destino TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif_log ON notificaciones_log(empresa_id, id);
 """
 
 CONFIG_EMPRESA_POR_DEFECTO = {
@@ -327,6 +338,9 @@ CONFIG_EMPRESA_POR_DEFECTO = {
     "horario_desde": "09:00",
     "horario_hasta": "18:00",
     "copia_cierre": True,            # al cerrar una solicitud, enviar al cliente (si dejó correo) una copia de la conversación
+    "tienda_avisos_activo": True,    # avisar al cliente de la tienda web (correo con QR, SMS de recordatorio)
+    "tienda_recordatorio_dias": 2,   # días sin retirar un pedido «listo» antes del recordatorio (0 = no recordar)
+    "tienda_retiro_info": "",        # texto de retiro que va en los correos (dirección, horario)
 }
 
 
@@ -452,6 +466,12 @@ def migrar():
             _agregar_columna(c, "derivaciones", "escalada_en", "TEXT")
             _agregar_columna(c, "derivaciones", "contacto_pedido_en", "TEXT")
             _agregar_columna(c, "derivaciones", "solucion", "TEXT NOT NULL DEFAULT ''")
+            # Avisos al cliente de la tienda web (correo con QR, SMS de recordatorio)
+            _agregar_columna(c, "tienda_pedidos", "correo", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "tienda_pedidos", "telefono", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "tienda_pedidos", "codigo", "TEXT NOT NULL DEFAULT ''")
+            _agregar_columna(c, "tienda_pedidos", "avisado_listo_en", "TEXT")
+            _agregar_columna(c, "tienda_pedidos", "recordatorio_en", "TEXT")
             # Privacidad: cuándo y con qué versión del aviso se aceptó el tratamiento de los datos
             for tabla in ("derivaciones", "tienda_pedidos", "cotizaciones", "solicitudes"):
                 _agregar_columna(c, tabla, "consentimiento_en", "TEXT")

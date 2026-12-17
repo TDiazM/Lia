@@ -1108,7 +1108,8 @@ def confirmar(c, token: str, aceptar: bool) -> dict:
             if not _tiene(c, "pedidos.gestionar"):
                 return _sin_permiso("cambiar el estado de los pedidos")
             tienda.cambiar_estado(c.emp, c.u, d["vid"], d["estado"], c.ip)
-            return _r(f"Hecho: el pedido N° {d['numero']} quedó «{tienda.ESTADOS[d['estado']]}».")
+            aviso = " Si el cliente dejó celular o correo, le avisamos automáticamente." if d["estado"] == "listo" else ""
+            return _r(f"Hecho: el pedido N° {d['numero']} quedó «{tienda.ESTADOS[d['estado']]}»." + aviso)
         if a == "abrir_caja":
             if not _tiene(c, "caja.operar"):
                 return _sin_permiso("abrir la caja")

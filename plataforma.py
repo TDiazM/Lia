@@ -242,9 +242,10 @@ def _enviar_correo(sol_id: int, d: dict):
         print("[plataforma] no se pudo anotar el estado del correo:", type(e).__name__)
 
 
-def enviar_correo(destinos, asunto: str, texto: str, adjuntos=None) -> str:
+def enviar_correo(destinos, asunto: str, texto: str, adjuntos=None, html=None, imagenes=None) -> str:
     """Envía un correo de texto a una o varias personas por SMTP (mismas variables PITS_SMTP_*).
     `adjuntos`: lista opcional de (nombre_de_archivo, bytes) en PDF.
+    `html`: versión con formato del mismo mensaje; `imagenes`: lista de (id, bytes_png) que el html usa como <img src="cid:id">.
     Devuelve 'enviado', 'no_configurado', 'sin_destino' o 'error: Tipo'. Nunca lanza errores ni expone la contraseña."""
     destinos = [d.strip() for d in (destinos or []) if d and d.strip()]
     if not destinos:
@@ -265,6 +266,10 @@ def enviar_correo(destinos, asunto: str, texto: str, adjuntos=None) -> str:
                 msg["From"] = usuario
                 msg["To"] = destino
                 msg.set_content(texto)
+                if html:
+                    msg.add_alternative(html, subtype="html")
+                    for cid, datos in (imagenes or []):
+                        msg.get_payload()[1].add_related(datos, maintype="image", subtype="png", cid=f"<{cid}>")
                 for nombre, datos in (adjuntos or []):
                     msg.add_attachment(datos, maintype="application", subtype="pdf", filename=_una_linea(nombre, 80))
                 smtp.send_message(msg)

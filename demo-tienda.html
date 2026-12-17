@@ -532,7 +532,7 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   }
   var ultimo = null;   // pedido recién lanzado
   var errorForm = '';
-  var borrador = { nombre: '', contacto: '' };
+  var borrador = { nombre: '', correo: '', telefono: '' };
   function pintarCajon() {
     var c = $('cajon-cuerpo'), pie = $('cajon-pie'); c.textContent = ''; pie.textContent = '';
     if (ultimo) {
@@ -540,6 +540,7 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
       l.appendChild(el('div', 'ok', '✓')); l.appendChild(el('h3', '', '¡Pedido recibido, ' + ultimo.cliente + '!'));
       l.appendChild(el('div', 'num', 'Pedido N° ' + ultimo.numero));
       l.appendChild(el('p', '', 'Total: ' + CLP(ultimo.total) + '. Retíralo en la tienda indicando este número; pagas al retirar.'));
+      if (ultimo.correo_aviso) l.appendChild(el('p', '', 'Te enviamos la confirmación con tu código QR a ' + ultimo.correo_aviso + '. Revisa también la carpeta de spam.'));
       l.appendChild(el('p', 'nota', 'Reservamos tus unidades. Si necesitas cambiar algo, escríbele al asistente o llama a la tienda.'));
       c.appendChild(l);
       var seguir = el('button', 'lanzar', 'Seguir comprando'); seguir.type = 'button';
@@ -565,13 +566,16 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
     var t = el('div', 'total'); t.appendChild(el('span', '', 'Total')); t.appendChild(el('span', '', CLP(monto()))); pie.appendChild(t);
     var lb1 = el('label', '', 'Tu nombre'); lb1.setAttribute('for', 'p-nombre'); pie.appendChild(lb1);
     var n = el('input', 'campo'); n.id = 'p-nombre'; n.maxLength = 60; n.autocomplete = 'name'; n.value = borrador.nombre || recordar('nombre'); n.addEventListener('input', function () { borrador.nombre = n.value; }); pie.appendChild(n);
-    var lb2 = el('label', '', 'Teléfono o correo'); lb2.setAttribute('for', 'p-contacto'); pie.appendChild(lb2);
-    var k = el('input', 'campo'); k.id = 'p-contacto'; k.maxLength = 80; k.autocomplete = 'tel'; k.value = borrador.contacto || recordar('contacto'); k.addEventListener('input', function () { borrador.contacto = k.value; }); pie.appendChild(k);
+    var lb2 = el('label', '', 'Correo (te enviamos la confirmación y un QR para retirar)'); lb2.setAttribute('for', 'p-correo'); pie.appendChild(lb2);
+    var k = el('input', 'campo'); k.id = 'p-correo'; k.type = 'email'; k.maxLength = 120; k.autocomplete = 'email'; k.placeholder = 'nombre@correo.cl'; k.value = borrador.correo || recordar('correo'); k.addEventListener('input', function () { borrador.correo = k.value; }); pie.appendChild(k);
+    var lb3 = el('label', '', 'Celular (te recordamos por SMS cuando esté listo)'); lb3.setAttribute('for', 'p-telefono'); pie.appendChild(lb3);
+    var k2 = el('input', 'campo'); k2.id = 'p-telefono'; k2.type = 'tel'; k2.maxLength = 30; k2.autocomplete = 'tel'; k2.placeholder = '+56 9 1234 5678'; k2.value = borrador.telefono || recordar('telefono'); k2.addEventListener('input', function () { borrador.telefono = k2.value; }); pie.appendChild(k2);
+    pie.appendChild(el('p', 'nota', 'Deja al menos uno de los dos. Con el correo recibes el comprobante y el código QR; con el celular, el aviso por SMS.'));
     pie.appendChild(el('p', 'nota', 'Retiro en tienda. El pago se hace al retirar; no se cobra nada en línea.'));
     var lp = el('label', 'nota'); lp.style.cssText = 'display:flex;gap:8px;align-items:flex-start;cursor:pointer';
     var cp = el('input'); cp.type = 'checkbox'; cp.id = 'p-privacidad'; cp.checked = !!borrador.acepta; cp.style.marginTop = '3px';
     cp.addEventListener('change', function () { borrador.acepta = cp.checked; }); lp.appendChild(cp);
-    var tp = el('span', '', 'Acepto que usen mi nombre y contacto solo para avisarme de este pedido. '); var ap = el('a', '', 'Aviso de privacidad');
+    var tp = el('span', '', 'Acepto que usen mi nombre, correo y celular solo para avisarme de este pedido. '); var ap = el('a', '', 'Aviso de privacidad');
     ap.href = '/privacidad?empresa=pits'; ap.target = '_blank'; ap.rel = 'noopener'; tp.appendChild(ap); lp.appendChild(tp); pie.appendChild(lp);
     var er = el('p', 'error', errorForm); er.id = 'p-error'; er.setAttribute('role', 'alert'); er.hidden = !errorForm; pie.appendChild(er);
     var b = el('button', 'lanzar', 'Lanzar pedido'); b.type = 'button'; b.id = 'p-lanzar'; b.addEventListener('click', lanzar); pie.appendChild(b);
@@ -579,18 +583,19 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
   function recordar(k) { try { return localStorage.getItem('tienda_' + k) || ''; } catch (e) { return ''; } }
   function recuerda(k, v) { try { localStorage.setItem('tienda_' + k, v); } catch (e) {} }
   function lanzar() {
-    var nombre = $('p-nombre').value.trim(), contacto = $('p-contacto').value.trim();
+    var nombre = $('p-nombre').value.trim(), correo = $('p-correo').value.trim(), telefono = $('p-telefono').value.trim();
     var er = $('p-error');
     function falla(m) { errorForm = m; er.textContent = m; er.hidden = false; }
     if (nombre.length < 2) { falla('Escribe tu nombre.'); $('p-nombre').focus(); return; }
-    if (!contacto) { falla('Escribe un teléfono o correo para avisarte.'); $('p-contacto').focus(); return; }
+    if (!correo && !telefono) { falla('Escribe un correo o un celular para avisarte de tu pedido.'); $('p-correo').focus(); return; }
+    if (correo && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(correo)) { falla('Revisa el correo: parece incompleto.'); $('p-correo').focus(); return; }
     if (!$('p-privacidad').checked) { falla('Para lanzar el pedido acepta el aviso de privacidad.'); $('p-privacidad').focus(); return; }
     var b = $('p-lanzar'); b.disabled = true; b.textContent = 'Enviando…'; er.hidden = true;
     api('/api/tienda/pedido', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre: nombre, contacto: contacto, acepta_privacidad: true, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
+      body: JSON.stringify({ nombre: nombre, correo: correo, telefono: telefono, acepta_privacidad: true, items: lineas().map(function (l) { return { id: l.id, cantidad: l.cantidad }; }) }) })
       .then(function (d) {
-        recuerda('nombre', nombre); recuerda('contacto', contacto);
-        borrador.contacto = ''; carro = {}; pintarContador(); errorForm = ''; ultimo = d; pintarCajon();
+        recuerda('nombre', nombre); recuerda('correo', correo); recuerda('telefono', telefono);
+        borrador.correo = ''; borrador.telefono = ''; carro = {}; pintarContador(); errorForm = ''; ultimo = d; pintarCajon();
         api('/api/carrito/vaciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid }) }).catch(function () {});
       }).catch(function (e) {
         b.disabled = false; b.textContent = 'Lanzar pedido'; falla(e.message);

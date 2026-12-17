@@ -36,6 +36,7 @@ import errores
 import ia
 import plataforma
 import faltantes
+import notificaciones
 import privacidad
 import rutas_panel
 import sesiones_chat
@@ -178,6 +179,7 @@ if _al_iniciar:
         """Cada 30 s revisa las solicitudes que nadie ha tomado en 5 minutos y avisa a los trabajadores."""
         atencion.iniciar_vigilante()
         privacidad.iniciar_limpieza_diaria()          # borra o anonimiza datos personales vencidos (ver privacidad.py)
+        notificaciones.iniciar_recordatorios()          # recordatorio por SMS de pedidos listos sin retirar (ver notificaciones.py)
 
 
 def _vida_sesion() -> float:

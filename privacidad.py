@@ -90,7 +90,7 @@ def aviso(empresa_id: int) -> dict:
          "parrafos": ["Solo pedimos datos cuando son necesarios para lo que solicitas:",
                       "• Nombre, teléfono o correo: para que una persona del equipo te responda cuando pides hablar con alguien o dejas una consulta.",
                       "• Correo: para enviarte una cotización o hacerle seguimiento si lo pides.",
-                      "• Nombre y teléfono o correo en un pedido de la tienda: para avisarte cuando esté listo para retirar.",
+                      "• Nombre, correo y celular en un pedido de la tienda: para enviarte la confirmación con tu código QR y avisarte por SMS cuando esté listo para retirar.",
                       "• Lo que escribes en el chat (por ejemplo, los productos que buscas): para responderte y mejorar la atención.",
                       "No usamos tus datos para publicidad ni los vendemos."]},
         {"titulo": "Por qué podemos usarlos",
@@ -254,9 +254,10 @@ def purgar(config: dict = None) -> dict:
         ids = [f[0] for f in filas]
         if ids:
             lote = _en(ids)
-            c.execute(f"UPDATE tienda_pedidos SET nombre=?, contacto='' WHERE venta_id IN {lote}", (ANONIMO,))
+            c.execute(f"UPDATE tienda_pedidos SET nombre=?, contacto='', correo='', telefono='', codigo='' WHERE venta_id IN {lote}", (ANONIMO,))
             c.execute(f"UPDATE erp_ventas SET cliente=? WHERE id IN {lote}", ("Cliente web (anonimizado)",))
         res["pedidos"] = len(ids)
+        c.execute("DELETE FROM notificaciones_log WHERE creado < ?", (corte,))          # registro de avisos al cliente: mismo plazo que los pedidos
     # 5) formulario de contacto de la página, frases no entendidas y búsquedas sin resultado
     with transaccion() as c:
         res["formulario"] = c.execute("DELETE FROM solicitudes WHERE creada < ?", (_corte("formulario", config),)).rowcount or 0
@@ -320,9 +321,9 @@ def _buscar(c, empresa_id: int, q: dict) -> dict:
              if _coincide_contacto(q, f["contacto_correo"], f["contacto_telefono"])]
     cots = [f for f in c.execute("SELECT id, creada, total, contacto_correo FROM cotizaciones WHERE empresa_id=? AND contacto_correo != '' ORDER BY id DESC LIMIT 5000",
                                  (empresa_id,)).fetchall() if _coincide_contacto(q, f["contacto_correo"], "")]
-    peds = [f for f in c.execute("SELECT venta_id, actualizado, nombre, contacto, estado FROM tienda_pedidos WHERE empresa_id=? AND nombre != ? ORDER BY venta_id DESC LIMIT 5000",
+    peds = [f for f in c.execute("SELECT venta_id, actualizado, nombre, contacto, correo, telefono, estado FROM tienda_pedidos WHERE empresa_id=? AND nombre != ? ORDER BY venta_id DESC LIMIT 5000",
                                  (empresa_id, ANONIMO)).fetchall()
-            if _coincide_contacto(q, f["contacto"], f["contacto"])]
+            if _coincide_contacto(q, f["correo"] or f["contacto"], f["telefono"] or f["contacto"])]
     return {"derivaciones": deriv, "cotizaciones": cots, "pedidos": peds}
 
 
@@ -359,7 +360,7 @@ def borrar(empresa_id: int, valor: str, actor: dict = None, ip: str = "") -> dic
         for x in r["cotizaciones"]:
             c.execute("UPDATE cotizaciones SET contacto_correo='' WHERE id=?", (x["id"],))
         for x in r["pedidos"]:
-            c.execute("UPDATE tienda_pedidos SET nombre=?, contacto='' WHERE venta_id=?", (ANONIMO, x["venta_id"]))
+            c.execute("UPDATE tienda_pedidos SET nombre=?, contacto='', correo='', telefono='', codigo='' WHERE venta_id=?", (ANONIMO, x["venta_id"]))
             c.execute("UPDATE erp_ventas SET cliente=? WHERE id=?", ("Cliente web (anonimizado)", x["venta_id"]))
         res = {"solicitudes": len(r["derivaciones"]), "cotizaciones": len(r["cotizaciones"]), "pedidos": len(r["pedidos"])}
         auditar(c, empresa_id, actor, "privacidad.borrar", "persona", "", res, ip)
