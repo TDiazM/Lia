@@ -209,6 +209,7 @@ def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
     if len(nombre) < 2:
         raise ErrorNegocio("Nombre: escribe tu nombre.")
     correo, telefono, contacto = _contactos(datos)
+    token = notificaciones.token_nuevo()                       # código de retiro que ve el cliente (no el número interno de venta)
     crudos = datos.get("items")
     if not isinstance(crudos, list) or not crudos:
         raise ErrorNegocio("Tu carrito está vacío.")
@@ -228,15 +229,15 @@ def crear_pedido(empresa_id: int, datos: dict, ip: str = "") -> dict:
                                               "items": [{"producto_id": pid, "cantidad": n} for pid, n in pedido.items()]}, set(), ip, exigir_caja=False)
     with transaccion() as c:
         c.execute("INSERT INTO tienda_pedidos (venta_id, empresa_id, nombre, contacto, correo, telefono, codigo, estado, actualizado) VALUES (?,?,?,?,?,?,?,?,?)",
-                  (v["id"], empresa_id, nombre, contacto, correo, telefono, notificaciones.token_nuevo(), "por_preparar", ahora_iso()))
+                  (v["id"], empresa_id, nombre, contacto, correo, telefono, token, "por_preparar", ahora_iso()))
         if datos.get("acepta_privacidad") is True:
             import privacidad
             privacidad.marcar_consentimiento(c, "tienda_pedidos", "venta_id", v["id"])
     _avisar(notificaciones.pedido_creado, empresa_id, v["id"])
-    return {"ok": True, "numero": v["numero"], "total": v["total"], "cliente": nombre, "contacto": contacto,
+    return {"ok": True, "numero": v["numero"], "codigo": notificaciones.codigo_visible(token), "total": v["total"], "cliente": nombre, "contacto": contacto,
             "correo_aviso": notificaciones.enmascarar(correo) if correo and notificaciones.correo_configurado() else "",
             "items": [{"nombre": i["nombre"], "cantidad": i["cantidad"], "precio": i["precio_unitario"], "subtotal": i["subtotal"]} for i in v["items"]],
-            "mensaje": "Pedido registrado. Retíralo en la tienda indicando este número; el pago se realiza al retirar."}
+            "mensaje": "Pedido registrado. Retíralo en la tienda con tu código de retiro (o diciendo tu nombre); el pago se realiza al retirar."}
 
 
 # ================================================================ gestión de los pedidos (panel de gestión)
@@ -270,8 +271,9 @@ def listar_pedidos(empresa_id: int, f: dict) -> dict:
             donde.append("v.numero = ?")
             params.append(int(q.lstrip("#")))
         elif qr:
-            donde.append("v.numero = ?")
-            params.append(qr[0])
+            if qr[0] is not None:
+                donde.append("v.numero = ?")
+                params.append(qr[0])
             if qr[1]:
                 donde.append("t.codigo = ?")
                 params.append(qr[1])

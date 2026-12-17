@@ -538,8 +538,9 @@ footer{padding:22px 20px;background:var(--f950);color:var(--mint);font-size:13px
     if (ultimo) {
       var l = el('div', 'listo');
       l.appendChild(el('div', 'ok', '✓')); l.appendChild(el('h3', '', '¡Pedido recibido, ' + ultimo.cliente + '!'));
-      l.appendChild(el('div', 'num', 'Pedido N° ' + ultimo.numero));
-      l.appendChild(el('p', '', 'Total: ' + CLP(ultimo.total) + '. Retíralo en la tienda indicando este número; pagas al retirar.'));
+      l.appendChild(el('div', 'nota', 'Tu código de retiro'));
+      l.appendChild(el('div', 'num', ultimo.codigo || ''));
+      l.appendChild(el('p', '', 'Total: ' + CLP(ultimo.total) + '. Retíralo en la tienda mostrando este código (o diciendo tu nombre); pagas al retirar.'));
       if (ultimo.correo_aviso) l.appendChild(el('p', '', 'Te enviamos la confirmación con tu código QR a ' + ultimo.correo_aviso + '. Revisa también la carpeta de spam.'));
       l.appendChild(el('p', 'nota', 'Reservamos tus unidades. Si necesitas cambiar algo, escríbele al asistente o llama a la tienda.'));
       c.appendChild(l);

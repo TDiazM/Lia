@@ -106,13 +106,26 @@ def generar_qr_png(texto: str, modulo: int = 8, borde: int = 4) -> bytes:
 
 
 def token_nuevo() -> str:
-    return secrets.token_hex(4)
+    """Código de retiro de 8 caracteres (0-9 y a-f). Siempre lleva al menos una letra para no confundirse con un número de pedido."""
+    while True:
+        t = secrets.token_hex(4)
+        if not t.isdigit():
+            return t
+
+
+def codigo_visible(token: str) -> str:
+    """Lo que ve el cliente: el código en mayúsculas (B332B837). El número interno del pedido no se muestra."""
+    return str(token or "").upper()
 
 
 def leer_qr(texto: str):
-    """Descompone lo que lee un lector de QR («PITS-123-ab12cd34») en (número, token), o None si no es un código de pedido."""
-    m = re.fullmatch(r"\s*[A-Za-z0-9_]{2,20}-(\d{1,9})(?:-([0-9a-f]{8}))?\s*", str(texto or ""), re.I)
-    return (int(m.group(1)), (m.group(2) or "").lower()) if m else None
+    """Descompone lo que lee un lector de QR («PITS-123-ab12cd34») o lo que dice el cliente («B332B837») en (número o None, código); None si no es un código de pedido."""
+    t = str(texto or "")
+    m = re.fullmatch(r"\s*[A-Za-z0-9_]{2,20}-(\d{1,9})(?:-([0-9a-f]{8}))?\s*", t, re.I)
+    if m:
+        return int(m.group(1)), (m.group(2) or "").lower()
+    m = re.fullmatch(r"\s*([0-9a-f]{8})\s*", t, re.I)
+    return (None, m.group(1).lower()) if m and not m.group(1).isdigit() else None
 
 
 # ---------------------------------------------------------------- envío
@@ -178,7 +191,7 @@ def _html_correo(p: dict, titulo: str, intro: str, retiro: str, con_qr: bool) ->
     filas = "".join(f"<tr><td style='padding:4px 8px'>{e(i['nombre'])}</td><td style='padding:4px 8px;text-align:center'>{i['cantidad']}</td>"
                     f"<td style='padding:4px 8px;text-align:right'>{_pesos(i['subtotal'])}</td></tr>" for i in p["items"])
     qr = (f"<p style='text-align:center;margin:18px 0 4px'><img src='cid:qr' alt='Código QR de tu pedido' width='180' height='180' style='border:1px solid #ddd'></p>"
-          f"<p style='text-align:center;margin:0;color:#555;font-size:13px'>Muestra este código en la tienda.<br>Pedido N° <b>{p['numero']}</b> · <span style='font-family:monospace'>{e(_ultimo_tramo(p))}</span></p>") if con_qr else ""
+          f"<p style='text-align:center;margin:0;color:#555;font-size:13px'>Muestra este código en la tienda (o dinos tu nombre).<br>Código de retiro: <b style='font-family:monospace;font-size:16px'>{e(codigo_visible(p['codigo']))}</b></p>") if con_qr else ""
     info = f"<p style='color:#555;font-size:13px'>{e(retiro)}</p>" if retiro else ""
     return (f"<div style='font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#222'>"
             f"<h2 style='color:#283627;margin-bottom:6px'>{e(titulo)}</h2><p>Hola {e(p['nombre'].split(' ')[0])}, {e(intro)}</p>"
@@ -190,11 +203,11 @@ def _html_correo(p: dict, titulo: str, intro: str, retiro: str, con_qr: bool) ->
 
 
 def _texto_correo(p: dict, intro: str, retiro: str, con_qr: bool) -> str:
-    lineas = [f"Hola {p['nombre'].split(' ')[0]}, {intro}", "", f"Pedido N° {p['numero']}"]
+    lineas = [f"Hola {p['nombre'].split(' ')[0]}, {intro}", ""]
     lineas += [f"- {i['cantidad']} x {i['nombre']}: {_pesos(i['subtotal'])}" for i in p["items"]]
     lineas += [f"Total a pagar al retirar: {_pesos(p['total'])}"]
     if con_qr:
-        lineas += ["", f"Código para retirar: {_ultimo_tramo(p)}"]
+        lineas += ["", f"Código de retiro: {codigo_visible(p['codigo'])} (también puedes decir tu nombre en la tienda)"]
     if retiro:
         lineas += ["", retiro]
     lineas += ["", "Usamos tu correo solo para avisarte de este pedido. Si quieres que borremos tus datos, responde este correo."]
@@ -207,10 +220,10 @@ def _correo_de_pedido(empresa_id: int, venta_id: int, evento: str):
         return
     cfg = _config(empresa_id)
     textos = {
-        "confirmacion": (f"Recibimos tu pedido N° {p['numero']}", "ya recibimos tu pedido. Te avisamos cuando esté listo para retirar.", True),
-        "listo": (f"Tu pedido N° {p['numero']} está listo", "tu pedido ya está listo para retirar en la tienda.", True),
-        "recordatorio": (f"Recordatorio: tu pedido N° {p['numero']} te espera", "tu pedido sigue esperándote en la tienda. Retíralo cuando puedas.", True),
-        "anulado": (f"Tu pedido N° {p['numero']} fue cancelado", "tu pedido fue cancelado y no tiene ningún cobro. Si fue un error, escríbenos.", False),
+        "confirmacion": ("Recibimos tu pedido", "ya recibimos tu pedido. Te avisamos cuando esté listo para retirar.", True),
+        "listo": ("Tu pedido está listo", "tu pedido ya está listo para retirar en la tienda.", True),
+        "recordatorio": ("Recordatorio: tu pedido te espera", "tu pedido sigue esperándote en la tienda. Retíralo cuando puedas.", True),
+        "anulado": ("Tu pedido fue cancelado", "tu pedido fue cancelado y no tiene ningún cobro. Si fue un error, escríbenos.", False),
     }
     titulo, intro, con_qr = textos[evento]
     asunto = f"{p['emp_nombre']}: {titulo}"
@@ -226,9 +239,9 @@ def _sms_de_pedido(empresa_id: int, venta_id: int, evento: str):
         return False
     nombre = re.sub(r"[^\w .&-]", "", p["emp_nombre"])[:30]
     if evento == "listo":
-        texto = f"{nombre}: tu pedido N {p['numero']} esta listo para retirar. Muestra el numero o el QR del correo. Pago al retirar."
+        texto = f"{nombre}: tu pedido esta listo para retirar. Codigo de retiro: {codigo_visible(p['codigo'])}. Pago al retirar."
     else:
-        texto = f"{nombre}: recordatorio, tu pedido N {p['numero']} te espera en la tienda. Retiralo cuando puedas. Pago al retirar."
+        texto = f"{nombre}: recordatorio, tu pedido te espera en la tienda. Codigo de retiro: {codigo_visible(p['codigo'])}. Pago al retirar."
     estado = enviar_sms(p["telefono"], texto)
     _registrar(empresa_id, p["numero"], "sms", evento, p["telefono"], estado)
     return estado == "enviado"

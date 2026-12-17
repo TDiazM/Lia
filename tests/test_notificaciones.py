@@ -71,13 +71,15 @@ class TestConfirmacionPorCorreo(Base):
         self.assertEqual(len(self.correos), 1)
         m = self.correos[0]
         self.assertEqual(m["destinos"], ["ana@correo.cl"])
-        self.assertIn(f"N° {r['numero']}", m["asunto"])
+        self.assertNotIn("N°", m["asunto"] + m["texto"] + m["html"])            # el número interno de venta no se muestra al cliente
         self.assertIn("Cera Premium", m["html"])
         self.assertIn("cid:qr", m["html"])
         self.assertIn("$24.000", m["html"])
         f = self.fila(r["numero"])
         self.assertRegex(f["codigo"], r"^[0-9a-f]{8}$")
-        self.assertIn(f"PITS-{r['numero']}-{f['codigo']}", m["texto"])
+        self.assertIn(f["codigo"].upper(), m["texto"])
+        self.assertIn(f["codigo"].upper(), m["html"])
+        self.assertEqual(r["codigo"], f["codigo"].upper())
         self.assertEqual([i[0] for i in m["imagenes"]], ["qr"])
         self.assertTrue(m["imagenes"][0][1].startswith(b"\x89PNG"))
 
@@ -143,8 +145,10 @@ class TestSmsYRecordatorio(Base):
         self.assertIn("api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json", s["url"])
         self.assertTrue(s["auth"].startswith("Basic "))
         self.assertIn("%2B56912345678", s["cuerpo"])               # número en formato internacional
-        self.assertIn(f"pedido+N+{r['numero']}+esta+listo", s["cuerpo"])
-        self.assertEqual([m["asunto"].split(": ", 1)[1] for m in self.correos], [f"Recibimos tu pedido N° {r['numero']}", f"Tu pedido N° {r['numero']} está listo"])
+        self.assertIn("esta+listo+para+retirar", s["cuerpo"])
+        self.assertIn(self.fila(r["numero"])["codigo"].upper(), s["cuerpo"])             # el SMS lleva el código de retiro
+        self.assertNotIn(f"N+{r['numero']}", s["cuerpo"])
+        self.assertEqual([m["asunto"].split(": ", 1)[1] for m in self.correos], ["Recibimos tu pedido", "Tu pedido está listo"])
         self.assertEqual([(x["canal"], x["evento"]) for x in self.log()], [("correo", "confirmacion"), ("sms", "listo"), ("correo", "listo")])
 
     def test_volver_a_listo_no_repite_el_aviso(self):
@@ -187,6 +191,7 @@ class TestSmsYRecordatorio(Base):
         self.assertEqual(notificaciones.procesar_recordatorios(), 1)
         self.assertEqual(len(self.smss), 2)
         self.assertIn("recordatorio", self.smss[1]["cuerpo"])
+        self.assertIn(self.fila(r["numero"])["codigo"].upper(), self.smss[1]["cuerpo"])
         self.assertEqual(notificaciones.procesar_recordatorios(), 0)                # no se insiste
         self.assertEqual(len(self.smss), 2)
 
@@ -239,12 +244,22 @@ class TestQrYFormatos(Base):
         self.assertEqual(n(f"PITS-{r['numero']}-ffffffff"), 0)                      # código equivocado: no aparece
         self.assertEqual(n(f"#{r['numero']}"), 1)
         self.assertEqual(n("ana"), 1)
+        self.assertEqual(n(f["codigo"].upper()), 1)                                 # el código que dice el cliente (B332B837)
+        self.assertEqual(n("ffffffff"), 0)
+
+    def test_el_codigo_de_retiro_siempre_lleva_una_letra(self):
+        for _ in range(300):
+            t = notificaciones.token_nuevo()
+            self.assertRegex(t, r"^[0-9a-f]{8}$")
+            self.assertFalse(t.isdigit())
 
     def test_leer_qr(self):
         self.assertEqual(notificaciones.leer_qr("PITS-12-0a1b2c3d"), (12, "0a1b2c3d"))
         self.assertEqual(notificaciones.leer_qr(" pits-12 "), (12, ""))
         self.assertIsNone(notificaciones.leer_qr("Ana Pérez"))
         self.assertIsNone(notificaciones.leer_qr("pits-12-xyz"))
+        self.assertEqual(notificaciones.leer_qr("B332B837"), (None, "b332b837"))
+        self.assertIsNone(notificaciones.leer_qr("12345678"))                       # solo dígitos: es un número, no un código
 
     def test_normalizar_telefono(self):
         for entrada, esperado in (("+56 9 1234 5678", "+56912345678"), ("9 1234 5678", "+56912345678"), ("56912345678", "+56912345678"),
