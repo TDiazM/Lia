@@ -61,15 +61,15 @@ function pintarPedidosWeb(cont) {
     pintarAvisosPedidos();
   });
 }
-// Avisos al cliente: correo de confirmación con QR, aviso de listo y recordatorio (ver notificaciones.py)
+// Avisos al cliente: correo de confirmación, aviso de listo con QR, recordatorio y retiro (ver notificaciones.py)
 function pintarAvisosPedidos() {
   var caja = $('ped-avisos'); if (!caja) return;
   get('/pedidos/avisos').then(function (r) {
     if (!caja.isConnected) return;
     var puede = tiene('pedidos.gestionar');
     var estadoServ = function (ok, nombre, ayuda) { return '<span class="badge ' + (ok ? '' : 'b-ama') + '">' + nombre + ': ' + (ok ? 'listo para enviar' : 'sin configurar') + '</span>' + (ok ? '' : ' <span class="sub" style="margin:0">' + ayuda + '</span>'); };
-    var nombresEvento = { confirmacion: 'Confirmación con QR', listo: 'Pedido listo', recordatorio: 'Recordatorio', anulado: 'Pedido cancelado', prueba: 'Prueba' };
-    var h = '<div class="card" style="margin-top:12px"><b>Avisos al cliente</b><p class="sub">Al comprar, el cliente recibe un correo con el detalle y un código QR para retirar. Cuando marcas el pedido como listo le llega otro correo, y si pasan unos días sin retirarlo, un recordatorio. Si falla un envío, la compra no se ve afectada.</p>' +
+    var nombresEvento = { confirmacion: 'Pedido recibido', listo: 'Pedido listo (con QR)', recordatorio: 'Recordatorio', retirado: 'Pedido retirado', anulado: 'Pedido cancelado', prueba: 'Prueba' };
+    var h = '<div class="card" style="margin-top:12px"><b>Avisos al cliente</b><p class="sub">Al comprar, el cliente recibe un correo de confirmación. Cuando marcas el pedido como listo le llega otro con el código QR para retirar, y si pasan unos días sin retirarlo, un recordatorio. Al marcarlo como retirado recibe un correo de agradecimiento. Si falla un envío, la compra no se ve afectada.</p>' +
       '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' + estadoServ(r.correo_listo, 'Correo', 'Falta configurar el correo del servidor.') + '</div>' +
       '<div class="filtros"><label style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="av-activo"' + (r.activo ? ' checked' : '') + (puede ? '' : ' disabled') + '> Avisar a los clientes</label>' +
       '<label>Recordar a los (días sin retirar; 0 = no recordar)<input id="av-dias" type="number" min="0" max="30" value="' + esc(r.dias) + '"' + (puede ? '' : ' disabled') + '></label>' +

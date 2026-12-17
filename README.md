@@ -415,10 +415,11 @@ Cuando el chatbot no encuentra ningún producto, anota la frase (sin tildes, sin
 
 ## Avisos al cliente de la tienda web: correo con QR, aviso de listo y recordatorio (`notificaciones.py`)
 Qué recibe el cliente que compra en la tienda:
-1. **Al lanzar el pedido:** correo con el detalle, el total y un **código QR** para retirarlo (el correo es obligatorio al comprar).
-2. **Cuando el equipo marca el pedido «listo»** (en el panel o con el asistente): correo con su **código de retiro**.
+1. **Al lanzar el pedido:** correo de confirmación con el detalle y el total (sin QR; el correo es obligatorio al comprar).
+2. **Cuando el equipo marca el pedido «listo»** (en el panel o con el asistente): correo con el **código QR** y el **código de retiro**.
 3. **Si pasan N días sin retirarlo** (por defecto 2): un único recordatorio por correo.
-4. **Si se cancela el pedido:** correo avisándolo.
+4. **Cuando el pedido se marca como «retirado»:** correo de confirmación de retiro (una sola vez).
+5. **Si se cancela el pedido:** correo avisándolo.
 
 El QR contiene el código del pedido (`PITS-123-ab12cd34`). En «Pedidos» el buscador entiende ese texto: un lector de QR o de código de barras
 conectado al computador lo escribe solo, y el pedido aparece. Si el código no coincide, no aparece.

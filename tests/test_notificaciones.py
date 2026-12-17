@@ -1,4 +1,4 @@
-"""Avisos al cliente de la tienda web: correo de confirmación con QR, aviso de listo, recordatorio y registro de envíos."""
+"""Avisos al cliente de la tienda web: correo de confirmación, aviso de listo con QR, recordatorio, retiro y registro de envíos."""
 import email
 import os
 import re
@@ -56,22 +56,20 @@ class Base(BaseTest):
 
 
 class TestConfirmacionPorCorreo(Base):
-    def test_al_comprar_llega_un_correo_con_el_detalle_y_el_qr(self):
+    def test_al_comprar_llega_un_correo_con_el_detalle_sin_qr(self):
         r = self.pedido()
         self.assertEqual(len(self.correos), 1)
         m = self.correos[0]
         self.assertEqual(m["destinos"], ["ana@correo.cl"])
         self.assertNotIn("N°", m["asunto"] + m["texto"] + m["html"])            # el número interno de venta no se muestra al cliente
         self.assertIn("Cera Premium", m["html"])
-        self.assertIn("cid:qr", m["html"])
         self.assertIn("$24.000", m["html"])
+        self.assertNotIn("cid:qr", m["html"])                                    # el QR llega recién cuando el pedido está listo
+        self.assertNotIn("Muestra este código", m["html"] + m["texto"])
+        self.assertIsNone(m["imagenes"])
         f = self.fila(r["numero"])
         self.assertRegex(f["codigo"], r"^[0-9a-f]{8}$")
-        self.assertIn(f["codigo"].upper(), m["texto"])
-        self.assertIn(f["codigo"].upper(), m["html"])
-        self.assertEqual(r["codigo"], f["codigo"].upper())
-        self.assertEqual([i[0] for i in m["imagenes"]], ["qr"])
-        self.assertTrue(m["imagenes"][0][1].startswith(b"\x89PNG"))
+        self.assertEqual(r["codigo"], f["codigo"].upper())                      # el código se ve en la pantalla de la tienda
 
     def test_el_registro_guarda_el_destino_enmascarado(self):
         self.pedido()
@@ -135,6 +133,10 @@ class TestListoYRecordatorio(Base):
         self.listo(r)
         self.assertEqual([m["asunto"].split(": ", 1)[1] for m in self.correos], ["Recibimos tu pedido", "Tu pedido está listo"])
         self.assertIn(self.fila(r["numero"])["codigo"].upper(), self.correos[1]["texto"])
+        self.assertIn("cid:qr", self.correos[1]["html"])                          # el QR va en el aviso de listo
+        self.assertEqual([i[0] for i in self.correos[1]["imagenes"]], ["qr"])
+        self.assertTrue(self.correos[1]["imagenes"][0][1].startswith(b"\x89PNG"))
+        self.assertIn("Muestra este código", self.correos[1]["html"])
         self.assertEqual([(x["canal"], x["evento"]) for x in self.log()], [("correo", "confirmacion"), ("correo", "listo")])
 
     def test_volver_a_listo_no_repite_el_aviso(self):
@@ -172,6 +174,29 @@ class TestListoYRecordatorio(Base):
         self.envejecer(b, 5)
         empresas.guardar_config(self.u, 1, {"tienda_recordatorio_dias": 0})
         self.assertEqual(notificaciones.procesar_recordatorios(), 0)
+
+    def test_al_retirar_llega_un_correo_de_confirmacion_una_sola_vez(self):
+        empresas.guardar_config(self.u, 1, {"tienda_retiro_info": "Retira en Av. Ejemplo 123"})
+        r = self.pedido()
+        self.listo(r)
+        antes = len(self.correos)
+        tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "retirado")
+        self.assertEqual(len(self.correos), antes + 1)
+        m = self.correos[-1]
+        self.assertIn("Pedido retirado", m["asunto"])
+        self.assertIn("retiraste tu pedido", m["texto"])
+        self.assertIn("Total pagado", m["texto"])
+        self.assertNotIn("cid:qr", m["html"])
+        self.assertNotIn("Av. Ejemplo", m["texto"])                              # ya no hay nada que retirar
+        self.assertNotIn("N°", m["asunto"] + m["texto"])
+        self.assertEqual(self.log()[-1]["evento"], "retirado")
+        tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "retirado")       # repetirlo no manda otro correo
+        self.assertEqual(len(self.correos), antes + 1)
+
+    def test_retirar_directo_sin_pasar_por_listo_tambien_avisa(self):
+        r = self.pedido()
+        tienda.cambiar_estado(1, self.u, self.vid(r["numero"]), "retirado")
+        self.assertIn("Pedido retirado", self.correos[-1]["asunto"])
 
     def test_pedido_anulado_avisa_por_correo(self):
         r = self.pedido()

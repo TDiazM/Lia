@@ -322,6 +322,8 @@ def cambiar_estado(empresa_id: int, usuario: dict, venta_id: int, estado: str, i
             auditar(c, empresa_id, usuario, "pedido_web.estado", "venta", venta_id, {"numero": v["numero"], "de": v["actual"], "a": estado}, ip)
     if cambio and estado == "listo":
         _avisar(notificaciones.pedido_listo, empresa_id, venta_id)
+    elif cambio and estado == "retirado":
+        _avisar(notificaciones.pedido_retirado, empresa_id, venta_id)
     return {"ok": True, "id": venta_id, "numero": v["numero"], "estado": estado, "estado_texto": ESTADOS[estado]}
 
 

@@ -1,9 +1,10 @@
 """Avisos al cliente de la tienda web: correo de confirmación con código QR, aviso de «listo» y recordatorio.
 
 Qué hace
-  1. Al lanzar el pedido: correo con el detalle y un código QR para retirarlo (si el cliente dejó correo).
-  2. Cuando el equipo marca el pedido «listo para retirar»: correo con el código de retiro.
+  1. Al lanzar el pedido: correo con el detalle (sin QR; el QR llega cuando el pedido está listo).
+  2. Cuando el equipo marca el pedido «listo para retirar»: correo con el QR y el código de retiro.
   3. Si pasan N días sin retirarlo: un único recordatorio por correo.
+  3b. Cuando el pedido se marca como retirado: correo de confirmación de retiro.
   4. Si el pedido se cancela: correo avisándolo.
 Todo se envía en segundo plano: un aviso que falla NUNCA afecta la compra ni el trabajo del equipo.
 
@@ -138,7 +139,7 @@ def _ultimo_tramo(p: dict) -> str:
 
 
 # ---------------------------------------------------------------- correos
-def _html_correo(p: dict, titulo: str, intro: str, retiro: str, con_qr: bool) -> str:
+def _html_correo(p: dict, titulo: str, intro: str, retiro: str, con_qr: bool, etiqueta_total: str = "Total a pagar al retirar") -> str:
     e = html.escape
     filas = "".join(f"<tr><td style='padding:4px 8px'>{e(i['nombre'])}</td><td style='padding:4px 8px;text-align:center'>{i['cantidad']}</td>"
                     f"<td style='padding:4px 8px;text-align:right'>{_pesos(i['subtotal'])}</td></tr>" for i in p["items"])
@@ -148,16 +149,16 @@ def _html_correo(p: dict, titulo: str, intro: str, retiro: str, con_qr: bool) ->
     return (f"<div style='font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#222'>"
             f"<h2 style='color:#283627;margin-bottom:6px'>{e(titulo)}</h2><p>Hola {e(p['nombre'].split(' ')[0])}, {e(intro)}</p>"
             f"<table style='width:100%;border-collapse:collapse;border-top:1px solid #ddd;border-bottom:1px solid #ddd'>{filas}"
-            f"<tr><td colspan='2' style='padding:6px 8px;text-align:right'><b>Total a pagar al retirar</b></td><td style='padding:6px 8px;text-align:right'><b>{_pesos(p['total'])}</b></td></tr></table>"
+            f"<tr><td colspan='2' style='padding:6px 8px;text-align:right'><b>{e(etiqueta_total)}</b></td><td style='padding:6px 8px;text-align:right'><b>{_pesos(p['total'])}</b></td></tr></table>"
             f"{qr}{info}<p style='color:#888;font-size:12px;margin-top:22px'>Usamos tu correo solo para avisarte de este pedido. "
             f"Si quieres que borremos tus datos, responde este correo o escríbelo en el chat de nuestra página.</p>"
             f"<p style='color:#888;font-size:12px'>{e(p['emp_nombre'])}</p></div>")
 
 
-def _texto_correo(p: dict, intro: str, retiro: str, con_qr: bool) -> str:
+def _texto_correo(p: dict, intro: str, retiro: str, con_qr: bool, etiqueta_total: str = "Total a pagar al retirar") -> str:
     lineas = [f"Hola {p['nombre'].split(' ')[0]}, {intro}", ""]
     lineas += [f"- {i['cantidad']} x {i['nombre']}: {_pesos(i['subtotal'])}" for i in p["items"]]
-    lineas += [f"Total a pagar al retirar: {_pesos(p['total'])}"]
+    lineas += [f"{etiqueta_total}: {_pesos(p['total'])}"]
     if con_qr:
         lineas += ["", f"Código de retiro: {codigo_visible(p['codigo'])} (también puedes decir tu nombre en la tienda)"]
     if retiro:
@@ -172,16 +173,19 @@ def _correo_de_pedido(empresa_id: int, venta_id: int, evento: str):
         return
     cfg = _config(empresa_id)
     textos = {
-        "confirmacion": ("Recibimos tu pedido", "ya recibimos tu pedido. Te avisamos cuando esté listo para retirar.", True),
+        "confirmacion": ("Recibimos tu pedido", "ya recibimos tu pedido. Te avisamos por correo cuando esté listo para retirar.", False),
         "listo": ("Tu pedido está listo", "tu pedido ya está listo para retirar en la tienda.", True),
         "recordatorio": ("Recordatorio: tu pedido te espera", "tu pedido sigue esperándote en la tienda. Retíralo cuando puedas.", True),
+        "retirado": ("Pedido retirado", "confirmamos que retiraste tu pedido. ¡Gracias por tu compra!", False),
         "anulado": ("Tu pedido fue cancelado", "tu pedido fue cancelado y no tiene ningún cobro. Si fue un error, escríbenos.", False),
     }
     titulo, intro, con_qr = textos[evento]
     asunto = f"{p['emp_nombre']}: {titulo}"
     imagenes = [("qr", generar_qr_png(_ultimo_tramo(p)))] if con_qr else None
-    estado = enviar_correo(p["correo"], asunto, _texto_correo(p, intro, cfg["retiro"], con_qr),
-                           _html_correo(p, titulo, intro, cfg["retiro"], con_qr), imagenes)
+    retiro = "" if evento in ("retirado", "anulado") else cfg["retiro"]          # el texto de retiro solo sirve mientras el pedido espera
+    etiqueta = "Total pagado" if evento == "retirado" else "Total a pagar al retirar"
+    estado = enviar_correo(p["correo"], asunto, _texto_correo(p, intro, retiro, con_qr, etiqueta),
+                           _html_correo(p, titulo, intro, retiro, con_qr, etiqueta), imagenes)
     _registrar(empresa_id, p["numero"], "correo", evento, p["correo"], estado)
 
 
@@ -208,6 +212,11 @@ def _aviso_listo(empresa_id: int, venta_id: int):
     _correo_de_pedido(empresa_id, venta_id, "listo")
     with transaccion() as c:
         c.execute("UPDATE tienda_pedidos SET avisado_listo_en = ? WHERE venta_id = ?", (ahora_iso(), venta_id))
+
+
+def pedido_retirado(empresa_id: int, venta_id: int):
+    if _config(empresa_id)["activo"]:
+        _en_segundo_plano(_correo_de_pedido, empresa_id, venta_id, "retirado")
 
 
 def pedido_anulado(empresa_id: int, venta_id: int):

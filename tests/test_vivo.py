@@ -38,7 +38,7 @@ class VivoBase(BaseTest):
         self.correos = []
         self.estado_correo = "enviado"
 
-        def falso(destinos, asunto, texto):
+        def falso(destinos, asunto, texto, adjuntos=None, html=None, imagenes=None):
             self.correos.append({"para": list(destinos), "asunto": asunto, "texto": texto})
             return self.estado_correo if destinos else "sin_destino"
         self._p = mock.patch.object(plataforma, "enviar_correo", falso)
